@@ -1,5 +1,5 @@
 import {fuelChannel,shooterProfile} from './shooters.js?v=8';
-import {buildArena} from './arena.js';
+import {buildArena} from './arena.js?v=15';
 import {activateSound,initMenu,menuOpen,settings,sound} from './menu.js?v=13';
 import * as T from 'three';
 import R from './rapier.js';
@@ -175,6 +175,8 @@ function setMode(next){
         arena=null;
     }
     mode=next;ground.visible=mode==='sandbox';
+    const backdrop=mode==='field'?'#111722':'#253447';
+    scene.background.set(backdrop);scene.fog.color.set(backdrop);
     if(mode==='field'){arena=buildArena(R,world,fieldMat);scene.add(arena.group);}
     if(activeModel)setup(activeModel.row);
     $('status').textContent=loading?'Loading robot…':'';
