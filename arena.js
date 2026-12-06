@@ -1,6 +1,7 @@
 import * as T from 'three';
 
-export const HUB_X=3.645;
+import {HUB_X} from './hub.js?v=2';
+export {HUB_X};
 export const FIELD_CONTACT=0x0040ffff;
 export const TRENCH_CLEARANCE=.5651;
 

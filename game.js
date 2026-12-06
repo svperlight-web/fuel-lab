@@ -1,12 +1,13 @@
+import {hubEntry,hubChute,HUB_LIP,hubTarget} from './hub.js?v=3';
 import {FIELD_FUEL_COUNT,fieldFuel} from './field-fuel.js';
 import {loadWorkshopField} from './workshop-field.js?v=20';
 import {fuelChannel,shooterProfile} from './shooters.js?v=8';
-import {buildArena,HUB_X,TRENCH_CLEARANCE} from './arena.js?v=22';
+import {buildArena,HUB_X,TRENCH_CLEARANCE} from './arena.js?v=26';
 import {activateSound,initMenu,menuOpen,settings,sound} from './menu.js?v=23';
 import * as T from 'three';
 import R from './rapier.js';
 import {RoomEnvironment} from './RoomEnvironment.js';
-import {loadRobot,disposeRobot,FuelGrid} from './robot.js?v=12';
+import {loadRobot,disposeRobot,FuelGrid} from './robot.js?v=13';
 import {STEP,RADIUS,DRIVE_SPEED,clamp,wrap,stick,wheelForce,shotVelocity} from './physics.js?v=23';
 
 const $=id=>document.getElementById(id);
@@ -75,6 +76,7 @@ ground.receiveShadow=true;
 scene.add(ground,sun.target);
 world.createCollider(new R.ColliderDesc(new R.HalfSpace({x:0,y:1,z:0}))
     .setFriction(.76).setRestitution(.25));
+let hubLane=0;
 let mode='sandbox', arena=null, fieldArt=null, fieldLoad=null;
 function showWorkshopField(currentArena){
     fieldLoad??=loadWorkshopField(renderer)
@@ -90,11 +92,12 @@ function showWorkshopField(currentArena){
 // Group 2 is fuel. Group 4 is the hopper and guide structure. Group 8
 // is the drivetrain. Guided fuel bypasses the drivetrain to enter the intake.
 const FUEL=0x0002ffff;
-const STORED=0x0022ffff;
+const STORED=0x0020ffff;
 const IN_TRANSIT=0x0002fff7;
-const IN_SHOOTER=0x0002fff3;
+const IN_SHOOTER=0x0002ffd3;
 const CHASSIS=0x0008ffff;
-const MECHANISM=0x00040002;
+const MECHANISM=0x00040022;
+const RETAINER=0x00100020;
 const ballMat=finish('fuel','#dfa123',0,.93);
 const foam=document.createElement('canvas');
 foam.width=foam.height=64;
@@ -183,7 +186,7 @@ function control(){
 }
 function spawnBalls(){
     for(const b of balls)if(b.body)world.removeRigidBody(b.body);
-    balls.length=0;
+    balls.length=0;hubLane=0;
     const staging=mode==='field'?fieldFuel():null;
     fuelMesh.count=staging?.length??sandboxCount;
     for(let i=0;i<fuelMesh.count;i++){
@@ -245,7 +248,13 @@ function setup(row){
         world.createCollider(R.ColliderDesc.ball(.055).setTranslation(x*halfX*.82,.055,z*halfZ*.82)
             .setCollisionGroups(CHASSIS).setMass(.35).setFriction(.12),body);
     }
-    activeModel={row,halfX,halfZ,shooter:shooterProfile(row.id)};
+    const shooter=shooterProfile(row.id);
+    const channels=shooter.muzzles.map((muzzle,lane)=>{
+        const points=fuelChannel(row.id,lane,muzzle).map(p=>vec(...p));
+        return {points,pivot:shooter.type.includes('turret')?
+            (robot.row.id===row.id?robot.turretPivots[lane]:null)??points[2]:null,yaw:0};
+    });
+    activeModel={row,halfX,halfZ,shooter,channels};
     const height=clamp(hi[2],.37,.89);
     activeModel.clearance=height;
     if(mode==='field'){
@@ -266,7 +275,9 @@ function setup(row){
     const bin=activeModel.magazine;
     const width=halfZ*.90,depth=halfX*.84;
     const floor=Math.max(.057,bin.y-.105);
-    const rim=Math.max(floor+.22,Math.min(height*.80,bin.y+.27));
+    // Simbotics has a taller bin than the low-profile drum robots.
+    const rim=row.id==='1114'?Math.min(height-.075,.62):
+        Math.max(floor+.22,Math.min(height*.80,bin.y+.27));
     const fuelWall=(x,y,z,hx,hy,hz,groups=MECHANISM)=>world.createCollider(R.ColliderDesc.cuboid(hx,hy,hz)
         .setTranslation(x,y,z).setCollisionGroups(groups).setDensity(0).setFriction(.42)
         .setRestitution(.06),body);
@@ -274,7 +285,7 @@ function setup(row){
     fuelWall(bin.x,floor-.012,bin.z,depth,.012,width);
     const bumperX=row.id==='581'?.41:halfX+.026;
     const bumperZ=row.id==='581'?.42:halfZ+.025;
-    const bumperGroup=0x00080042;
+    const bumperGroup=0x00080062;
     activeModel.intakeGates=[];
     for(const sign of [-1,1]){
         // A deployed intake needs a low entrance; the closed face contains loose fuel.
@@ -304,10 +315,13 @@ function setup(row){
     activeModel.intakeWalls=lanes.map(side=>[-1,1].map(edge=>
         fuelWall(bin.x,.10,bin.z+edge*width,.105,.065,.018)));
     for(const pair of activeModel.intakeWalls)for(const wall of pair)wall.setEnabled(false);
-    // Stored fuel has its own collision layer so the stowed lid can retain
-    // the load while the feeder carries one ball through the exit.
+    // The deployed intake is a one-way handoff. These faces retain fuel
+    // already in the bin while allowing a captured ball to enter.
+    for(const sign of [-1,1]){
+        fuelWall(bin.x+sign*depth,wallY,bin.z,.012,wallH,width,RETAINER);
+    }
     activeModel.lid=world.createCollider(R.ColliderDesc.cuboid(depth+.012,.014,width+.012)
-        .setTranslation(bin.x,rim+.075,bin.z).setDensity(0).setCollisionGroups(0x00100020),body);
+        .setTranslation(bin.x,rim+.014,bin.z).setDensity(0).setCollisionGroups(RETAINER),body);
     activeModel.binSize={width,depth,rim};
     hopper=false;deploy=0;secondaryDeploy=0;intakeSide=0;stowOverride=false;extend=0;spin=0;aim=0;lastFire=0;nextRelease=0;shots=0;elapsed=0;
     wheels.fill(0);clocks={};captured=[];stored=[];arrows=[];nextLane=0;run=0;
@@ -349,10 +363,13 @@ function drive(cmd,dt) {
 // A velocity target approximates the driven roller or belt. Rapier still
 // integrates the ball and resolves contacts, including with other balls.
 function driveFuel(ball,point,dt,maxSpeed){
-    const target=globalPoint(point),p=ball.body.translation(),v=body.linvel();
+    const target=globalPoint(point),p=ball.body.translation();
+    const omega=body.angvel();
+    const offset=target.clone().sub(body.translation());
+    const velocity=vec(omega.x,omega.y,omega.z).cross(offset).add(body.linvel());
     const speed=target.sub(p).multiplyScalar(ball.state==='feeding'?32:17);
     if(speed.lengthSq()>maxSpeed*maxSpeed)speed.setLength(maxSpeed);
-    speed.add(v);
+    speed.add(velocity);
     const current=ball.body.linvel();
     const delta=speed.sub(current);
     const maxChange=80*dt;
@@ -374,20 +391,26 @@ function guidePoint(guide,dt,maxSpeed,points=guide.points,exitTolerance=.0025){
 function feed(dt,cmd){
     const turreted=activeModel.shooter.type.includes('turret');
     if(turreted){
-        // Retain a fixed direction in open practice. On the field the blue hub
-        // is the aim reference, so translating and turning both affect yaw.
-        const p=body.translation();
+        const p=body.translation(),rotation=quat(body),inverse=rotation.clone().invert();
         const pass=cmd.pass&&!cmd.shoot;
-        const passZ=(Math.sign(p.z)||1)*clamp(Math.abs(p.z),1.91,2.60);
-        const v=body.linvel();
-        const lead=pass?.36:1;
         const flight=activeModel.shooter.flight;
-        const worldDirection=mode==='field'?vec(-HUB_X-(pass?1.72:0)-p.x-v.x*flight*lead,0,(pass?passZ:0)-p.z-v.z*flight*lead):vec(-1,0,0);
-        if(worldDirection.lengthSq()>.04){
-            const local=worldDirection.applyQuaternion(quat(body).invert());
-            const wanted=Math.atan2(local.z,-local.x);
-            aim=wrap(aim+clamp(wrap(wanted-aim),-4.6*dt,4.6*dt));
+        const target=vec(...hubTarget(p).opening);
+        if(pass)target.set(-HUB_X-1.72,.075,(Math.sign(p.z)||1)*clamp(Math.abs(p.z),1.91,2.60));
+        const v=body.linvel(),omega=body.angvel();
+        for(const channel of activeModel.channels){
+            const {points,pivot,yaw}=channel;
+            const muzzleOffset=points.at(-1).clone().sub(pivot).applyAxisAngle(up,yaw)
+                .add(pivot).applyQuaternion(rotation);
+            const motion=vec(omega.x,omega.y,omega.z).cross(muzzleOffset).add(v);
+            const direction=mode==='field'?target.clone().sub(p).sub(muzzleOffset)
+                .addScaledVector(motion,-flight*(pass?.36:1)):vec(-1,0,0);
+            direction.y=0;
+            if(direction.lengthSq()<.04)continue;
+            direction.applyQuaternion(inverse);
+            const wanted=Math.atan2(direction.z,-direction.x);
+            channel.yaw=wrap(yaw+clamp(wrap(wanted-yaw),-4.6*dt,4.6*dt));
         }
+        aim=activeModel.channels[0].yaw;
     }
     if(cmd.intake&&!stowOverride)hopper=true;
     const open=Number(hopper);
@@ -396,11 +419,20 @@ function feed(dt,cmd){
     secondaryDeploy=response(open*Number(dual&&intakeSide!==1),secondaryDeploy,5.4,dt);
     extend=response(Number(hopper),extend,6.3,dt);
     const firing=Boolean(cmd.shoot||cmd.pass);
+    // Chassis-aimed launchers need a settled chassis for a field shot.
+    const velocity=body.linvel();
+    const canRelease=firing&&(cmd.pass||turreted||mode!=='field'||
+        (Math.hypot(velocity.x,velocity.z)<.85&&Math.abs(body.angvel().y)<.8));
     spin=response(Number(firing),spin,4.1,dt);
     lastFire-=dt;
-    activeModel.lid.setEnabled(extend<.18);
     const mouth=activeModel.route[0],bin=activeModel.magazine;
     const {width,depth,rim}=activeModel.binSize;
+    // Keep the load below the panels or net in both states. Stow lowers
+    // the ceiling gradually, without opening a gap during the animation.
+    if(Math.abs(extend-activeModel.lidExtension)>.006||activeModel.lidExtension===undefined){
+        activeModel.lid.setTranslationWrtParent({x:bin.x,y:rim-.025+.04*extend,z:bin.z});
+        activeModel.lidExtension=extend;
+    }
     for(const {gate,rear} of activeModel.intakeGates)gate.setEnabled((rear?secondaryDeploy:deploy)<.35);
     activeModel.intakeWalls.forEach((pair,index)=>{
         const amount=index?secondaryDeploy:deploy;
@@ -416,14 +448,15 @@ function feed(dt,cmd){
         const name=t.node.name;
         if(t.prop!=='quaternion')continue;
         const roll=/intake|kicker/i.test(name);
-        const force=roll?Number(cmd.intake):/flywheel/i.test(name)?spin:Number(firing||cmd.intake);
+        const rollerDeploy=dual&&/small/i.test(name)?secondaryDeploy:deploy;
+        const force=roll?Number(cmd.intake&&rollerDeploy>.35):/flywheel/i.test(name)?spin:Number(firing||cmd.intake);
         if(force&&(!dual||!/intake/i.test(name)||(/small/i.test(name)?secondaryDeploy:deploy)>.55)){
             const speed=/flywheel/i.test(name)?106:roll?33:17;
             clocks[name]=((clocks[name]||0)+dt*force*speed)%(Math.PI*2);
         }
     }
-    if(activeModel.row.id==='9072'&&robot.row.id==='9072'&&deploy>.65){
-        robot.apply({deploy,secondaryDeploy,hopper:extend,aim,spin,clock:clocks});
+    if(cmd.intake&&activeModel.row.id==='9072'&&robot.row.id==='9072'&&deploy>.65&&run%3===0){
+        robot.apply({deploy,secondaryDeploy,hopper:extend,aim,aims:activeModel.channels.map(channel=>channel.yaw),spin,clock:clocks});
         const rollers=robot.intakeCenters().sort((a,b)=>b.x-a.x);
         if(rollers.length){
             const front=rollers[0],back=rollers.at(-1);
@@ -447,54 +480,74 @@ function feed(dt,cmd){
             for(const b of balls)if(b.state==='floor'||(b.state==='flying'&&!(b.clearance>0)))grid.add(b,b.body.translation());
             for(const route of lanes){
                 const mouth=route[0],gate=globalPoint(mouth);
+                let candidate=null,best=Infinity;
+                if(captured.length>=3||stored.length+captured.length>=activeModel.shooter.capacity)break;
                 for(const ball of grid.near(gate.x,gate.z)){
-                    if(captured.length>=3||stored.length+captured.length>=activeModel.shooter.capacity)break;
                     if(ball.state!=='floor'&&ball.state!=='flying')continue;
                     const entry=localPoint(ball.body.translation());
                     const ahead=(entry.x-mouth.x)*Math.sign(mouth.x);
                     if(ahead<-.12||ahead>.24||Math.abs(entry.z-mouth.z)>activeModel.halfZ*.95||entry.y>.23)continue;
+                    // Prefer the fuel already closest to the roller instead of iteration order.
+                    const distance=Math.abs(ahead)+.18*Math.abs(entry.z-mouth.z);
+                    if(distance<best){candidate={ball,entry};best=distance;}
+                }
+                if(candidate){
+                    const {ball,entry}=candidate;
                     ball.state='intake';ball.collider.setCollisionGroups(IN_TRANSIT);
                     const lateral=clamp(entry.z-mouth.z,-.25,.25);
                     const asura=activeModel.row.id==='9072';
                     const guide=route[1].clone().add(vec(0,asura?0:.045,lateral*.68));
                     const points=[guide,route[2].clone().add(vec(0,asura?0:.065,lateral*.42)),
                         route[3].clone().add(vec(0,.12,lateral*.32))];
+                    const drop=points.at(-1);
+                    drop.x=clamp(drop.x,bin.x-depth+RADIUS+.025,bin.x+depth-RADIUS-.025);
+                    drop.z=clamp(drop.z,bin.z-width+RADIUS+.025,bin.z+width-RADIUS-.025);
+                    drop.y=Math.min(drop.y,rim-RADIUS-.045);
                     captured.push({ball,index:0,time:0,points});
                     sound('pickup');
-                    break;
                 }
             }
         }
     }
     for(let i=captured.length-1;i>=0;i--){
         const pick=captured[i];
-        const arrived=guidePoint(pick,dt,2.55);
+        // Once the mouth accepts a ball, finish its handoff even if the
+        // driver releases Intake. Releasing Intake prevents new capture.
+        const arrived=guidePoint(pick,dt,pick.index===0?2.3:2.85);
         const ball=pick.ball;
         const p=localPoint(ball.body.translation());
-        const inside=Math.abs(p.x-bin.x)<depth-.045&&Math.abs(p.z-bin.z)<width-.045&&p.y>bin.y-.05;
-        if(!arrived&&pick.time<1.8)continue;
-        ball.collider.setCollisionGroups(FUEL);
-        ball.state=inside?'stored':'floor';
-        ball.collider.setCollisionGroups(inside?STORED:FUEL);
-        if(inside){ball.hopperTime=0;stored.push(ball);}
+        const inset=RADIUS+.012;
+        const inside=Math.abs(p.x-bin.x)<=depth-inset&&Math.abs(p.z-bin.z)<=width-inset&&
+            p.y>=bin.y-.06&&p.y<=rim-RADIUS-.015+.04*extend;
+        if(inside&&(arrived||pick.index>=2)){
+            ball.state='stored';
+            ball.collider.setCollisionGroups(STORED);
+            stored.push(ball);
+        }else if(pick.index===0&&pick.time>=.8){
+            ball.state='floor';
+            ball.collider.setCollisionGroups(FUEL);
+        }else continue;
         captured.splice(i,1);
     }
-    for(let i=stored.length-1;i>=0;i--){
-        const ball=stored[i],p=localPoint(ball.body.translation()),m=activeModel.magazine;
-        ball.hopperTime+=dt;
-        if(ball.hopperTime>.18&&(Math.abs(p.x-m.x)>depth+.08||Math.abs(p.z-m.z)>width+.08||p.y<m.y-.19||p.y>rim+.27)){
-            stored.splice(i,1);ball.state='floor';ball.collider.setCollisionGroups(FUEL);
-        }
-    }
     const shooter=activeModel.shooter;
-    // Reserve one ball per lane and meter releases separately from admission.
+    // Permit one trailing ball behind a cleared inlet. The outlet still meters
+    // releases across all lanes while Rapier resolves contact between balls.
+    const laneAvailable=lane=>{
+        let count=0;
+        for(const a of arrows){
+            if(a.lane!==lane)continue;
+            if(++count===2||a.index<2||
+                localPoint(a.ball.body.translation()).distanceToSquared(a.points[0])<=(RADIUS*2.2)**2)return false;
+        }
+        return true;
+    };
     const laneCount=shooter.muzzles.length;
     let lane=nextLane%laneCount;
-    for(let i=0;i<laneCount&&arrows.some(a=>a.lane===lane);i++)lane=(lane+1)%laneCount;
-    if(firing&&spin>.84&&stored.length&&lastFire<=0&&arrows.length<laneCount){
+    for(let i=0;i<laneCount&&!laneAvailable(lane);i++)lane=(lane+1)%laneCount;
+    if(canRelease&&spin>.84&&stored.length&&lastFire<=0&&laneAvailable(lane)){
         lastFire=1/shooter.bps;
         nextLane=lane+1;
-        const route=fuelChannel(activeModel.row.id,lane,shooter.muzzles[lane]).map(p=>vec(...p));
+        const {points:route}=activeModel.channels[lane];
         const inlet=route[0];
         let nearest=0,best=Infinity;
         for(let i=0;i<stored.length;i++){
@@ -505,36 +558,32 @@ function feed(dt,cmd){
         const [ball]=stored.splice(nearest,1);
         ball.collider.setCollisionGroups(IN_SHOOTER);
         ball.state='feeding';
-        const matchingRig=robot.row.id===activeModel.row.id;
-        const pivot=matchingRig?robot.turretPivots[lane]:null;
-        arrows.push({ball,index:0,time:0,lane,pass:cmd.pass&&!cmd.shoot,points:route,pivot:turreted?
-            pivot??vec(route[2].x,route[2].y,route[2].z):null});
+        arrows.push({ball,index:0,time:0,lane,points:route});
     }else if(!firing||spin<=.84||!stored.length)lastFire=Math.max(0,lastFire);
-    for(let i=arrows.length-1;i>=0;i--){
+    for(let i=0;i<arrows.length;i++){
         const a=arrows[i],ball=a.ball;
-        const points=a.pivot?a.points.map((point,index)=>index<2?point:
-            point.clone().sub(a.pivot).applyAxisAngle(up,aim).add(a.pivot)):a.points;
-        const asura=activeModel.row.id==='9072';
-        const atOutlet=guidePoint(a,dt,4.6,points,.000324);
+        const {pivot,yaw}=activeModel.channels[a.lane];
+        const points=pivot?a.points.map((point,index)=>index<2?point:
+            point.clone().sub(pivot).applyAxisAngle(up,yaw).add(pivot)):a.points;
+        // A trailing ball follows up to the throat while its lane is occupied.
+        const blocked=arrows.slice(0,i).some(other=>other.lane===a.lane);
+        const atOutlet=guidePoint(a,dt,4.6,blocked?points.slice(0,-1):points,.000324)&&!blocked;
         if(!atOutlet||spin<.72){
             if(a.time<2)continue;
             const p=localPoint(ball.body.translation());
             const inside=Math.abs(p.x-bin.x)<depth&&Math.abs(p.z-bin.z)<width&&p.y<rim;
             ball.state=inside?'stored':'floor';
             ball.collider.setCollisionGroups(inside?STORED:FUEL);
-            if(inside){ball.hopperTime=0;stored.push(ball);}
-            arrows.splice(i,1);
+            if(inside)stored.push(ball);
+            arrows.splice(i--,1);
             continue;
         }
-        if(elapsed+STEP*.001<nextRelease)continue;
+        if(!canRelease||elapsed+STEP*.001<nextRelease)continue;
         const p=ball.body.translation();
         const muzzle=globalPoint(points.at(-1));
+        const pass=cmd.pass&&!cmd.shoot;
         const direction=vec(-1,0,0);
-        if(!asura){
-            const axis=points.at(-1).clone().sub(points.at(-2));
-            if(Math.hypot(axis.x,axis.z)>.025)direction.set(axis.x,0,axis.z).normalize();
-            else if(a.pivot)direction.applyAxisAngle(up,aim);
-        }else if(a.pivot)direction.applyAxisAngle(up,aim);
+        if(pivot)direction.applyAxisAngle(up,yaw);
         direction.applyQuaternion(quat(body));
         direction.y=0;
         direction.normalize();
@@ -544,20 +593,17 @@ function feed(dt,cmd){
         const rotation=body.angvel();
         const motion=vec(rotation.x,rotation.y,rotation.z)
             .cross(muzzle.clone().sub(chassis)).add(body.linvel());
-        // Match the field distance and hub height while retaining the fixed
-        // launcher's chassis heading. Turrets lead chassis motion separately.
-        const hubDelta=vec(-HUB_X-muzzle.x,0,-muzzle.z);
-        const hubShot=mode==='field'&&!a.pass&&hubDelta.length()>1&&
-            direction.dot(hubDelta.clone().normalize())>.80;
-        if(hubShot&&a.pivot){
-            const intercept=hubDelta.clone().addScaledVector(vec(motion.x,0,motion.z),-shooter.flight);
-            const correction=Math.atan2(direction.clone().cross(intercept).y,direction.dot(intercept));
-            direction.applyAxisAngle(up,clamp(correction,-.12,.12));
-        }
-        const shotRange=hubShot?clamp(hubDelta.dot(direction)-
-            (motion.x*direction.x+motion.z*direction.z)*shooter.flight,1.1,10):5;
-        const v=shotVelocity(muzzle,direction,motion,spin,{
-            pass:a.pass,range:a.pass?passRange:shotRange,height:a.pass?.075:hubShot?1.83:muzzle.y,
+        const target=vec(...hubTarget(chassis).opening);
+        const hubDelta=target.clone().sub(muzzle);
+        hubDelta.y=0;
+        const hubShot=mode==='field'&&!pass&&hubDelta.length()>1&&
+            (pivot||direction.dot(hubDelta.clone().normalize())>.80);
+        const intercept=hubDelta.clone().addScaledVector(motion,-shooter.flight);
+        intercept.y=0;
+        if(hubShot&&pivot&&direction.dot(intercept.clone().normalize())<Math.cos(.09))continue;
+        const shotRange=hubShot?clamp(intercept.dot(direction),.7,15):5;
+        const v=hubShot&&pivot?hubLaunchVelocity(muzzle,target,shooter.flight):shotVelocity(muzzle,direction,motion,spin,{
+            pass,range:pass?passRange:shotRange,height:pass?.075:hubShot?target.y:muzzle.y,
             seed:Math.imul(Number(activeModel.row.id),1597334677)^Math.imul(shots+1,3812015801),
             flight:shooter.flight
         });
@@ -565,7 +611,7 @@ function feed(dt,cmd){
         if(verify){
             const error=localPoint(p).distanceTo(points.at(-1));
             testExits.push({lane:a.lane,error,time:elapsed});
-            lastLaunch={lane:a.lane,position:muzzle.toArray(),direction:direction.toArray(),pass:a.pass,velocity:v};
+            lastLaunch={lane:a.lane,position:muzzle.toArray(),direction:direction.toArray(),pass,velocity:v};
         }
         // Finish only the last 18 mm at the actual, animated outlet.
         ball.body.setTranslation(muzzle,true);
@@ -575,14 +621,77 @@ function feed(dt,cmd){
         ball.collider.setCollisionGroups(FUEL);
         ball.clearance=.08;
         ball.state='flying';shots++;sound('shot');
-        arrows.splice(i,1);
+        arrows.splice(i--,1);
+    }
+}
+function hubLaunchVelocity(muzzle,target,flight){
+    const steps=Math.round(flight/STEP);
+    const damping=1/(1+.19*STEP);
+    const series=damping*(1-damping**steps)/(1-damping);
+    const travel=series*STEP;
+    const drop=9.81*STEP*STEP*damping*(steps-series)/(1-damping);
+    return {x:(target.x-muzzle.x)/travel,y:(target.y-muzzle.y+drop)/travel,z:(target.z-muzzle.z)/travel};
+}
+function containStoredFuel(){
+    if(!stored.length)return;
+    const center=body.translation(),rotation=quat(body),inverse=rotation.clone().invert();
+    const bin=activeModel.magazine,{width,depth,rim}=activeModel.binSize;
+    const inset=RADIUS+.012;
+    const lower=Math.max(.057,bin.y-.105)+RADIUS;
+    const upper=rim-.039+.04*extend-RADIUS;
+    const motion=body.linvel(),omega=body.angvel();
+    for(const ball of stored){
+        const position=ball.body.translation();
+        const offset=vec(position.x-center.x,position.y-center.y,position.z-center.z);
+        const local=offset.clone().applyQuaternion(inverse);
+        const x=clamp(local.x,bin.x-depth+inset,bin.x+depth-inset);
+        const y=clamp(local.y,lower,upper);
+        const z=clamp(local.z,bin.z-width+inset,bin.z+width-inset);
+        if(x===local.x&&y===local.y&&z===local.z)continue;
+        const carrier=vec(omega.x,omega.y,omega.z).cross(offset).add(motion);
+        const v=ball.body.linvel();
+        const relative=vec(v.x,v.y,v.z).sub(carrier).applyQuaternion(inverse);
+        if(relative.x*(local.x-x)>0)relative.x=0;
+        if(relative.y*(local.y-y)>0)relative.y=0;
+        if(relative.z*(local.z-z)>0)relative.z=0;
+        ball.body.setTranslation(vec(x,y,z).applyQuaternion(rotation).add(center),true);
+        ball.body.setLinvel(relative.applyQuaternion(rotation).add(carrier),true);
     }
 }
 function tick(cmd){
     drive(cmd,STEP);
     feed(STEP,cmd);
+    if(mode==='field'){
+        for(const ball of balls){
+            if((ball.state==='flying'||ball.state==='floor')&&!ball.body.isSleeping()){
+                const p=ball.body.translation();
+                if(p.y>=HUB_LIP)ball.preHub=p;
+            }
+            if(ball.state!=='hub')continue;
+            ball.hubTime+=STEP;
+            const {done,velocity,...point}=hubChute(ball.hub,ball.hubLane,ball.hubTime,RADIUS);
+            if(!done){ball.body.setNextKinematicTranslation(point);continue;}
+            ball.body.setBodyType(R.RigidBodyType.Dynamic,true);
+            ball.body.setTranslation(point,true);
+            ball.body.setLinvel(velocity,true);
+            ball.collider.setCollisionGroups(FUEL);
+            ball.state='flying';ball.clearance=.12;
+        }
+    }
     world.step();
+    containStoredFuel();
     for(const b of balls){
+        if(mode==='field'&&b.preHub&&(b.state==='flying'||b.state==='floor')){
+            const entry=hubEntry(b.preHub,b.body.translation(),RADIUS);
+            b.preHub=null;
+            if(entry){
+                b.hub=entry;b.hubLane=hubLane++;b.hubTime=0;b.state='hub';
+                b.collider.setCollisionGroups(0);
+                b.body.setBodyType(R.RigidBodyType.KinematicPositionBased,true);
+                b.body.setTranslation(entry,true);
+                continue;
+            }
+        }
         if(b.state!=='flying')continue;
         if(b.clearance>0){
             b.clearance-=STEP;
@@ -642,25 +751,51 @@ if(verify){
         const heading=new T.Quaternion().setFromAxisAngle(up,radians);
         body.setRotation(heading,true);
     };
-    inspection.burst=(id,heading=0,passing=false)=>{
+    inspection.burst=(id,heading=0,passing=false,position)=>{
         const original=activeModel.row;
         setup(roster.find(row=>row.id===id));
+        if(position)inspection.place(...position);
         inspection.heading(heading);
         lastLaunch=null;testExits.length=0;
         const {bps,muzzles}=activeModel.shooter;
         const count=Math.min(24,Math.ceil(bps));
         for(let i=0;i<count;i++){
             const ball=balls[i];
-            ball.state='stored';ball.hopperTime=0;
+            ball.state='stored';ball.collider.setCollisionGroups(STORED);
             ball.body.setTranslation(globalPoint(activeModel.magazine.clone()
                 .add(vec((i%3-1)*.12,.10+Math.floor(i/9)*.14,(Math.floor(i/3)%3-1)*.13))),true);
             stored.push(ball);
         }
-        for(let i=0;i<370;i++)tick({x:0,z:0,turn:0,intake:false,shoot:!passing,pass:passing});
+        for(let i=0;i<(position?490:370);i++)tick({x:0,z:0,turn:0,intake:false,shoot:!passing,pass:passing});
         const lanes=[...new Set(balls.slice(0,count).map(b=>b.lastLane).filter(Number.isInteger))].sort();
-        const result={shots,lanes,expected:muzzles.length,aim,lastLaunch,exits:testExits.slice()};
+        const result={shots,lanes,expected:muzzles.length,aim,lastLaunch,exits:testExits.slice(),hubEntries:hubLane};
         setup(original);
         return result;
+    };
+    inspection.loadedTurn=()=>{
+        setup(activeModel.row);
+        const bin=activeModel.magazine;
+        const fuel=balls.slice(0,9);
+        for(const [i,ball] of fuel.entries()){
+            ball.state='stored';
+            ball.collider.setCollisionGroups(STORED);
+            ball.body.setTranslation(globalPoint(bin.clone().add(vec((i%3-1)*.155,.08,
+                (Math.floor(i/3)-1)*.155))),true);
+            stored.push(ball);
+        }
+        hopper=true;
+        const input={x:.8,z:0,turn:1,intake:false,shoot:false,pass:false};
+        for(let i=0;i<210;i++){
+            if(i===100){input.x=-.8;input.turn=-1;hopper=false;}
+            tick(input);
+        }
+        const {depth,width,rim}=activeModel.binSize;
+        const outside=fuel.filter(ball=>{
+            const p=localPoint(ball.body.translation());
+            return Math.abs(p.x-bin.x)+RADIUS>depth+.001||
+                Math.abs(p.z-bin.z)+RADIUS>width+.001||p.y+RADIUS>rim+.002;
+        }).length;
+        return {retained:stored.length,outside};
     };
     inspection.contact=id=>{
         const original=activeModel.row;
@@ -721,7 +856,7 @@ if(!manualPhysics)requestAnimationFrame(function draw(now){
         const p=body.translation(),rotation=body.rotation();
         robot.wrapper.position.set(p.x,p.y,p.z);
         robot.wrapper.quaternion.set(rotation.x,rotation.y,rotation.z,rotation.w);
-        robot.apply({deploy,secondaryDeploy,hopper:extend,aim,spin,clock:clocks});
+        robot.apply({deploy,secondaryDeploy,hopper:extend,aim,aims:activeModel.channels.map(channel=>channel.yaw),spin,clock:clocks});
         focus.lerp(vec(p.x,.30,p.z),1-Math.exp(-6.5*dt));
         const desired=focus.clone().add(cameraOffsets[driveView]);
         camera.position.lerp(desired,1-Math.exp(-5*dt));
@@ -731,14 +866,19 @@ if(!manualPhysics)requestAnimationFrame(function draw(now){
         sun.position.set(p.x-5,12,p.z+6);
         camera.lookAt(camAt);
     }
+    let fuelMoved=false;
     for(let i=0;i<balls.length;i++){
-        const b=balls[i],pos=b.staged??b.body.translation(),rot=b.body?.rotation();
+        const b=balls[i],sleeping=b.staged||b.body.isSleeping();
+        if(b.renderedSleeping&&sleeping)continue;
+        b.renderedSleeping=sleeping;
+        fuelMoved=true;
+        const pos=b.staged??b.body.translation(),rot=b.body?.rotation();
         inst.position.set(pos.x,pos.y,pos.z);
         if(rot)inst.quaternion.set(rot.x,rot.y,rot.z,rot.w);else inst.quaternion.identity();
         inst.updateMatrix();
         fuelMesh.setMatrixAt(i,inst.matrix);
     }
-    fuelMesh.instanceMatrix.needsUpdate=true;
+    if(fuelMoved)fuelMesh.instanceMatrix.needsUpdate=true;
     if(now>report){
         report=now+110;
         const update=(k,x)=>{if(hud[k].textContent!==String(x))hud[k].textContent=x;};

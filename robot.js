@@ -109,16 +109,20 @@ export async function loadRobot(row) {
         }
     }
     wrapper.updateMatrixWorld(true);
-    const turretPivots=tracks.filter(t=>t.mode==='aim'&&t.prop==='quaternion')
-        .map(t=>wrapper.worldToLocal(t.node.getWorldPosition(new T.Vector3())))
-        .sort((a,b)=>a.z-b.z);
+    const turretTracks=tracks.filter(t=>t.mode==='aim'&&t.prop==='quaternion')
+        .map(track=>({track,pivot:wrapper.worldToLocal(track.node.getWorldPosition(new T.Vector3()))}))
+        .sort((a,b)=>a.pivot.z-b.pivot.z);
+    const turretPivots=turretTracks.map(({track,pivot},lane)=>{
+        track.lane=lane;
+        return pivot;
+    });
     const intakeRollers=row.id==='9072'?[1,2,3,4].map(i=>
         nodes.get(sanitize('9072 | Intake roller '+i))).filter(Boolean):[];
     const active=row.deploy/30-1/30;
     return {wrapper,tracks,row,trimmedTriangles,turretPivots,
         intakeCenters:()=>intakeRollers.map(roller=>
             wrapper.worldToLocal(roller.getWorldPosition(new T.Vector3()))),
-        apply({deploy,secondaryDeploy,hopper,aim,spin,clock}) {
+        apply({deploy,secondaryDeploy,hopper,aim,aims,spin,clock}) {
         for(const t of tracks){
             let sample=0;
             switch(t.mode){
@@ -135,7 +139,7 @@ export async function loadRobot(row) {
                 t.node.quaternion.fromArray(t.atStart).multiply(shaftRotation);
             }else if(t.prop==='quaternion'&&t.mode==='aim'){
                 initial.fromArray(t.atStart);
-                yaw.setFromAxisAngle(up,aim);
+                yaw.setFromAxisAngle(up,aims?.[t.lane]??aim);
                 t.node.quaternion.copy(yaw).multiply(initial);
             }else t.node[t.prop].fromArray(values);
         }
