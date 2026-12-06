@@ -116,17 +116,16 @@ export async function loadRobot(row) {
         track.lane=lane;
         return pivot;
     });
-    const intakeRollers=row.id==='9072'?[1,2,3,4].map(i=>
-        nodes.get(sanitize('9072 | Intake roller '+i))).filter(Boolean):[];
     const active=row.deploy/30-1/30;
     return {wrapper,tracks,row,trimmedTriangles,turretPivots,
-        intakeCenters:()=>intakeRollers.map(roller=>
-            wrapper.worldToLocal(roller.getWorldPosition(new T.Vector3()))),
         apply({deploy,secondaryDeploy,hopper,aim,aims,spin,clock}) {
         for(const t of tracks){
             let sample=0;
             switch(t.mode){
-                case 'deploy': sample=active*(row.id==='5000'&&/small/i.test(t.node.name)?secondaryDeploy:deploy);break;
+                case 'deploy':
+                    if(row.id==='5000'&&/small/i.test(t.node.name))sample=72/30*secondaryDeploy;
+                    else sample=active*deploy;
+                    break;
                 case 'hopper': sample=active*Math.max(hopper,deploy);break;
                 case 'spin': break;
                 case 'hood': sample=(74/30)*spin;break;
