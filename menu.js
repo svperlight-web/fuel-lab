@@ -1,27 +1,28 @@
-import {DRIVE_SPEED,DRIVE_ACCELERATION} from './physics.js?v=13';
+import {DRIVE_SPEED,DRIVE_ACCELERATION} from './physics.js?v=23';
 import {shooterProfile} from './shooters.js';
 const rows=[
     ['forward','Drive forward','KeyW'],['back','Drive backward','KeyS'],
     ['left','Strafe left','KeyA'],['right','Strafe right','KeyD'],
     ['turnLeft','Turn left','KeyQ'],['turnRight','Turn right','KeyE'],
-    ['intake','Intake','KeyF',6],['hopper','Open hopper','KeyH',3],
-    ['close','Stow hopper and intake','KeyX',2],['shoot','Shoot','Space',7],
+    ['intake','Intake','ShiftLeft',6],['hopper','Open hopper','KeyR',3],
+    ['close','Stow hopper and intake','KeyX',2],['shoot','Shoot','Space',7],['pass','Pass','KeyV',5],
     ['intakeMode','5000 intake selection','KeyC',4]
 ];
 const defaults=Object.fromEntries(rows.map(([id,,key,pad])=>[id,{key,pad}]));
 let saved={};
-try{saved=JSON.parse(localStorage.getItem('rebuilt-settings')||'{}')||{};}catch{}
+try{saved=JSON.parse(localStorage.getItem('rebuilt-settings-v2')||'{}')||{};}catch{}
 export const settings={bindings:{...defaults,...saved.bindings},deadzone:saved.deadzone??.12,volume:saved.volume??.45};
 const $=name=>document.getElementById(name);
 const menu=$('main-menu');
 export const menuOpen=()=>menu.open;
 function save(){
-    try{localStorage.setItem('rebuilt-settings',JSON.stringify(settings));}catch{}
+    try{localStorage.setItem('rebuilt-settings-v2',JSON.stringify(settings));}catch{}
     for(const [id] of rows){
         const display=document.querySelector('[data-binding="'+id+'"]');
-        if(display){const {key,pad}=settings.bindings[id];display.textContent=padNames[pad]+' / '+key.replace(/^Key/,'');}
+        if(display){const {key,pad}=settings.bindings[id];display.textContent=padNames[pad]+' / '+keyName(key);}
     }
 }
+const keyName=key=>key==='ShiftLeft'?'Left Shift':key.replace(/^Key/,'');
 const padNames=['A','B','X','Y','LB','RB','LT','RT','View','Menu','LS','RS','↑','↓','←','→'];
 let selectedPane='play', pending=null;
 function pane(name){
@@ -37,7 +38,7 @@ function rebuild(){
     for(const [id,label,,pad] of rows){
         const row=document.createElement('div');
         const title=document.createElement('span');title.textContent=label;row.append(title);
-        const key=document.createElement('button');key.textContent=settings.bindings[id].key.replace(/^Key/,'');
+        const key=document.createElement('button');key.textContent=keyName(settings.bindings[id].key);
         key.onclick=()=>{pending={id,key};key.textContent='Press a key';};row.append(key);
         if(pad!==undefined){
             const select=document.createElement('select');select.setAttribute('aria-label',label+' controller binding');

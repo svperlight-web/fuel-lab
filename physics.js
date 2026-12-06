@@ -29,13 +29,24 @@ export function wheelForce(current,wish,angle,dt) {
     const traction=Math.min(1,MODULE_TRACTION/(Math.hypot(longitudinal,lateral)||1));
     return {angle,x:(dx*longitudinal-dz*lateral)*traction,z:(dz*longitudinal+dx*lateral)*traction};
 }
-export function shotVelocity(start,target,robotVelocity,spin,noise,flightOverride) {
-    const dx=target.x-start.x,dz=target.z-start.z;
-    const range=Math.hypot(dx,dz);
-    const flight=flightOverride??clamp(.57+range*.116,.60,1.27);
-    const carry=.22;
-    const scatter=(.025+range*.014+Math.hypot(robotVelocity.x,robotVelocity.z)*.027+(1-spin)*.17)*noise;
-    return {x:dx/flight+carry*robotVelocity.x-dz/Math.max(range,.1)*scatter,
-        y:(target.y-start.y)/flight+4.905*flight+scatter*.33,
-        z:dz/flight+carry*robotVelocity.z+dx/Math.max(range,.1)*scatter};
+// Workshop launch profiles adapted to Rapier rigid bodies.
+export function shotVelocity(start,direction,motion,spin,{range,height,pass,seed,flight:baseFlight}){
+    let state=seed>>>0;
+    function noise(){
+        let sum=-2;
+        for(let i=0;i<4;i++){
+            state=(Math.imul(state,1664525)+1013904223)>>>0;
+            sum+=state/4294967296;
+        }
+        return sum;
+    }
+    const flight=pass?clamp(.48+range*.118,.56,1.91):baseFlight;
+    const carry=pass?.36:1;
+    const speed=range/flight+noise()*((pass?.016:.026)+.10*Math.max(0,.92-spin));
+    const lateral=noise()*(pass?.024:.034+.011*range+.025*Math.hypot(motion.x,motion.z));
+    return {
+        x:direction.x*speed-direction.z*lateral+motion.x*carry,
+        y:(height-start.y)/flight+4.905*flight+motion.y*carry+noise()*(.05+.025*range),
+        z:direction.z*speed+direction.x*lateral+motion.z*carry
+    };
 }

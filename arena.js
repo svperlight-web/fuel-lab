@@ -1,5 +1,9 @@
 import * as T from 'three';
 
+export const HUB_X=3.645;
+export const FIELD_CONTACT=0x0040ffff;
+export const TRENCH_CLEARANCE=.5651;
+
 export function buildArena(R, world, carpet) {
     const group=new T.Group();
     const colliders=[];
@@ -16,14 +20,14 @@ export function buildArena(R, world, carpet) {
         mesh.position.set(x,y,z);mesh.receiveShadow=true;
         group.add(mesh);
         if(solid)colliders.push(world.createCollider(R.ColliderDesc.cuboid(w/2,h/2,d/2)
-            .setTranslation(x,y,z).setFriction(.8).setRestitution(.23)));
+            .setTranslation(x,y,z).setCollisionGroups(FIELD_CONTACT).setFriction(.68).setRestitution(.23)));
     }
     function bump(x,z,mat){
         const vertices=new Float32Array([
             -.564,0,-.927, 0,.1654,-.927, .564,0,-.927,
             -.564,0,.927, 0,.1654,.927, .564,0,.927
         ]);
-        const collider=R.ColliderDesc.convexHull(vertices).setTranslation(x,0,z).setFriction(.76);
+        const collider=R.ColliderDesc.convexHull(vertices).setTranslation(x,0,z).setCollisionGroups(FIELD_CONTACT).setFriction(.72);
         colliders.push(world.createCollider(collider));
         const geo=new T.BufferGeometry();
         geo.setAttribute('position',new T.BufferAttribute(vertices,3));
@@ -37,13 +41,13 @@ export function buildArena(R, world, carpet) {
     box(0,.002,0,.035,.003,8.06,tape,false);
     for(const sign of [-1,1]){
         const mat=sign<0?blue:red;
-        const x=sign*4.24;
-        box(0,.23,sign*4.085,16.65,.46,.10,glass);
+        const x=sign*HUB_X;
+        box(0,.255,sign*4.085,16.65,.51,.10,glass);
         box(0,.07,sign*4.085,16.65,.14,.12,steel,false);
         box(0,.47,sign*4.085,16.65,.04,.12,steel,false);
-        box(sign*8.32,.55,0,.10,1.1,8.2,glass);
+        box(sign*8.32,.99,0,.10,1.98,8.2,glass);
         box(sign*8.28,.27,0,.14,.54,8.2,steel,false);
-        box(x,.61,0,1.19,1.22,1.05,steel);
+        box(x,.61,0,1.19,1.22,1.19,steel);
         box(x,.003,0,.033,.004,8.03,mat,false);
         for(let i=-8;i<=8;i++){
             box(i,.24,sign*4.088,.034,.48,.081,frame,false);
@@ -71,21 +75,40 @@ export function buildArena(R, world, carpet) {
         const net=new T.BufferGeometry();
         net.setAttribute('position',new T.Float32BufferAttribute(points,3));
         group.add(new T.LineSegments(net,new T.LineBasicMaterial({color:'#84909a',transparent:true,opacity:.48})));
+        // Open six-panel funnel, using the STEP dimensions at the lip and throat.
+        const ring=[],indices=[];
+        for(let i=0;i<6;i++){
+            const angle=i*Math.PI/3,next=(i+1)*Math.PI/3;
+            for(const [r,y,a] of [[.607,1.828,angle],[.607,1.828,next],
+                [.35,1.434,next],[.35,1.434,angle]]){
+                ring.push(x+r*Math.cos(a),y,r*Math.sin(a));
+            }
+            const v=i*4;
+            indices.push(v,v+1,v+2,v,v+2,v+3);
+        }
+        colliders.push(world.createCollider(R.ColliderDesc.trimesh(
+            new Float32Array(ring),new Uint32Array(indices)).setCollisionGroups(FIELD_CONTACT).setRestitution(.24)));
         for(const side of [-1,1]){
-            box(x+side*.49,1.53,0,.10,.60,1.07,mat);
-            box(x,1.53,side*.49,.88,.60,.10,mat);
-            bump(x,side*(.525+.927),mat);
-            box(x,.61,side*3.35,1.19,.09,1.38,mat);
+            bump(x,side*1.522,mat);
+            const trenchEnd=317.69*.0254/2+.03;
+            const trenchStart=2.51;
+            box(x,(.667+TRENCH_CLEARANCE)/2,side*(trenchEnd+trenchStart)/2,
+                .132,.667-TRENCH_CLEARANCE,trenchEnd-trenchStart,mat);
+            // Match the restored Workshop's pedestal, end shoe and tag plate.
+            box(x,.2535,side*2.6035,1.1684,.5006,.3048,steel);
+            box(x,.556,side*2.60,.29,.221,.31,mat);
+            box(x,.707,side*2.60,.22,.083,.245,steel);
+            box(x,.643,side*2.68,.274,.14,.29,mat);
+            box(x,.555,side*(trenchEnd-.015),.205,.13,.095,steel);
+            box(x,.765,side*3.33,.060,.204,.206,steel);
             box(x,.664,side*3.35,1.19,.021,1.37,frame,false);
             box(x,.678,side*3.35,1.19,.007,.052,mat,false);
-            box(x,.30,side*2.55,.43,.60,.20,steel);
-            box(x,.30,side*4.00,.43,.60,.14,steel);
-            box(sign*7.68,.95,side*.41,.09,1.90,.09,mat);
-            for(const y of [.69,1.18,1.69])box(sign*7.68,y,0,.10,.042,.91,mat);
+            box(sign*7.209,.917,-sign*.289+side*.427,.09,1.83,.043,mat);
+            for(const y of [.69,1.18,1.69])box(sign*7.21,y,-sign*.289,.10,.042,.91,mat);
         }
         box(sign*7.8,.015,sign*2.65,.88,.03,.08,mat);
         box(sign*7.36,.015,sign*3.15,.08,.03,1.08,mat);
-        box(sign*8.18,.62,-sign*2.82,.22,1.24,1.28,mat,false);
+        box(sign*8.31,.63,-sign*3.37,.13,1.26,1.26,mat);
     }
     return {group,colliders};
 }

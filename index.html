@@ -18,11 +18,11 @@
 <footer>
  <div><b id="fuel">0</b><small>FUEL ONBOARD</small></div>
  <div><b id="mechanism">STOWED</b><small>HOPPER</small></div>
- <div class="inputs"><span><kbd data-binding="intake">LT / F</kbd> Intake</span><span><kbd data-binding="hopper">Y / H</kbd> Open</span><span><kbd data-binding="close">X / X</kbd> Stow</span><span id="dual-intake-help" hidden><kbd data-binding="intakeMode">LB / C</kbd> Select intake</span><span><kbd data-binding="shoot">RT / Space</kbd> Shoot</span></div>
- <div class="inputs drive"><span><kbd>Left stick / WASD</kbd> Drive</span><span><kbd>Right stick / Q E</kbd> Turn</span></div>
+ <div class="inputs"><span><kbd data-binding="intake">LT / Left Shift</kbd> Intake</span><span><kbd data-binding="hopper">Y / R</kbd> Open</span><span><kbd data-binding="close">X / X</kbd> Stow</span><span id="dual-intake-help" hidden><kbd data-binding="intakeMode">LB / C</kbd> Select intake</span><span><kbd data-binding="shoot">RT / Space</kbd> Shoot</span><span><kbd data-binding="pass">RB / V</kbd> Pass</span></div>
+ <div class="inputs drive"><span><kbd>Left stick / WASD</kbd> Camera-relative drive</span><span><kbd>Right stick / Q E</kbd> Turn</span></div>
  <div><b id="speed">0.0</b><small>M/S</small></div>
 </footer>
-<div id="touch-pad"><div><button aria-label="left" data-touch="left">←</button><button aria-label="forward" data-touch="forward">↑</button><button aria-label="right" data-touch="right">→</button><button aria-label="turnLeft" data-touch="turnLeft">Turn ↶</button><button aria-label="back" data-touch="back">↓</button><button aria-label="turnRight" data-touch="turnRight">Turn ↷</button></div><div><button aria-label="intake" data-touch="intake">Intake</button><button aria-label="shoot" data-touch="shoot">Shoot</button><button aria-label="close" data-touch="close">Stow</button><button aria-label="intakeMode" data-touch="intakeMode">Side</button></div></div>
+<div id="touch-pad"><div><button aria-label="left" data-touch="left">←</button><button aria-label="forward" data-touch="forward">↑</button><button aria-label="right" data-touch="right">→</button><button aria-label="turnLeft" data-touch="turnLeft">Turn ↶</button><button aria-label="back" data-touch="back">↓</button><button aria-label="turnRight" data-touch="turnRight">Turn ↷</button></div><div><button aria-label="intake" data-touch="intake">Intake</button><button aria-label="shoot" data-touch="shoot">Shoot</button><button aria-label="pass" data-touch="pass">Pass</button><button aria-label="close" data-touch="close">Stow</button><button aria-label="intakeMode" data-touch="intakeMode">Side</button></div></div>
 <dialog id="main-menu" aria-labelledby="menu-title">
  <header class="menu-head"><div><small>2026 · REBUILT</small><h1 id="menu-title">Fuel Lab</h1></div><button id="return-game">Resume</button></header>
  <nav aria-label="Menu"><button data-pane="play">Practice</button><button data-pane="robots">Robot garage</button><button data-pane="settings">Settings</button></nav>
@@ -42,5 +42,5 @@
   <div id="bindings"></div><button id="defaults">Restore defaults</button>
  </section>
 </dialog>
-<script type="module" src="./game.js?v=15"></script>
+<script type="module" src="./game.js?v=25"></script>
 </html>
