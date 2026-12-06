@@ -66,3 +66,47 @@ const intakes={
     '9072': [[.617,.078,0],[.531,.133,0],[.291,.234,0]],
 };
 export const intakePath=id=>intakes[id];
+
+// The pile is simulated in hopper coordinates so acceleration and impacts
+// stir the fuel without letting it tunnel through a moving wall.
+export function stepHopper(balls,bin,force,dt){
+    if(!balls.length)return;
+    const {min,max}=bin;
+    const axes=['x','y','z'];
+    const limit=ball=>{
+        for(const [i,axis] of axes.entries()){
+            const lo=min[i]+RADIUS+.005,hi=max[i]-RADIUS-.005;
+            const p=ball.local,v=ball.hopperVelocity;
+            if(p[axis]<lo){p[axis]=lo;v[axis]=Math.max(0,-v[axis]*.20);}
+            if(p[axis]>hi){p[axis]=hi;v[axis]=Math.min(0,-v[axis]*.20);}
+        }
+    };
+    for(const ball of balls){
+        ball.hopperVelocity.addScaledVector(force,dt).multiplyScalar(Math.exp(-2.4*dt));
+        ball.local.addScaledVector(ball.hopperVelocity,dt);
+        limit(ball);
+    }
+    for(let pass=0;pass<24;pass++){
+        let contact=false;
+        for(let i=0;i<balls.length;i++)for(let j=i+1;j<balls.length;j++){
+            const a=balls[i],b=balls[j];
+            const x=b.local.x-a.local.x,y=b.local.y-a.local.y,z=b.local.z-a.local.z;
+            const squared=x*x+y*y+z*z;
+            const separation=FUEL_DIAMETER+.004;
+            if(squared>=separation*separation)continue;
+            const length=Math.sqrt(squared);
+            const nx=length>1e-6?x/length:1,ny=length>1e-6?y/length:0,nz=length>1e-6?z/length:0;
+            const shift=(separation-length)*.51;
+            a.local.x-=nx*shift;a.local.y-=ny*shift;a.local.z-=nz*shift;
+            b.local.x+=nx*shift;b.local.y+=ny*shift;b.local.z+=nz*shift;
+            if(!pass){
+                const va=a.hopperVelocity,vb=b.hopperVelocity;
+                const impact=Math.min(0,(vb.x-va.x)*nx+(vb.y-va.y)*ny+(vb.z-va.z)*nz)*.58;
+                va.x+=nx*impact;va.y+=ny*impact;va.z+=nz*impact;
+                vb.x-=nx*impact;vb.y-=ny*impact;vb.z-=nz*impact;
+            }
+            limit(a);limit(b);contact=true;
+        }
+        if(!contact)break;
+    }
+}

@@ -14,12 +14,12 @@ Run `python3 -m http.server 8770 --bind 127.0.0.1` from this folder and open htt
 
 The menu includes robot selection, an endless sandbox, a REBUILT practice layout, saved button and keyboard mappings, stick deadzone, and audio volume. Intake opens the selected mechanism and holds the open position until stowed.
 
-Floor fuel and launched shots are dynamic rigid bodies. Once a roller accepts a ball, it follows the intake’s guide into an available hopper position. Each robot’s simulated capacity comes from the number of non-overlapping ball positions that fit inside its modeled hopper. Fuel already in the robot follows the chassis through turns and stowing. Staged fuel is position-guided and uses simplified interior geometry.
+Floor fuel and launched shots use rigid-body physics. Rollers carry accepted fuel through measured waypoints and drop it into the hopper, where the balls roll under gravity, bump one another, and respond to changes in robot speed. The intake waits when it cannot find a clear opening into the pile. The displayed capacity is an upper bound estimated from the usable volume of the model.
 
-Shooter lanes have separate paths through the pickup, throat, and outlet. Fixed drum launchers follow the chassis, with a settle check for field shots. Turrets use a modeled blue hub AprilTag to aim at the opening. Fuel that scores returns through the four front slots.
+Shooter lanes follow separate paths through the pickup, throat, and outlet. Hold Shoot in field practice to turn a fixed shooter toward the nearest hub. Turrets aim independently while you drive. Funnel and outlet positions, hopper walls, and launcher trajectories use simplified geometry.
 
 The REBUILT practice layout includes perimeter walls, hubs, ramps, trenches and simplified towers, outposts and depots. The garage shows configured drive and fire rate targets. Modeled hopper capacities are estimates based on the usable space in the supplied assets.
 
 References for the handling targets are [MoSim’s REBUILT trailer](https://www.youtube.com/watch?v=Nxmr45kVbKY), [MoSim’s drivetrain documentation](https://docs.mosimulator.com/modding/mechanisms/drivesetup/), and [the official changelog](https://github.com/MoSimulator/MoSimulator-Public/releases). The game, interface, and physics code were built separately.
 
-Turreted robots hold a world direction while the chassis turns in the sandbox. In REBUILT practice each turret aims independently using the blue hub’s modeled AprilTag and the offset to the scoring opening. The turret waits until its outlet is aligned, then launches a simulated arc through the opening. Feeder outlets rotate with the turret pivots. Fixed drums and dumpers follow chassis heading.
+Turreted robots hold a world direction while the chassis turns in the sandbox. In REBUILT practice each turret aims independently using the nearest hub’s modeled AprilTag and the offset to the scoring opening. The turret waits until its outlet is aligned, then launches a simulated arc through the opening. Feeder outlets rotate with the turret pivots. Fixed drums and dumpers follow chassis heading.
