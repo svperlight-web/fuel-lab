@@ -2,13 +2,13 @@ import {FUEL_DIAMETER,hopperBounds,packingCells,intakePath,stepHopper} from './f
 import {hubEntry,hubChute,HUB_LIP,hubTarget} from './hub.js?v=3';
 import {FIELD_FUEL_COUNT,fieldFuel} from './field-fuel.js';
 import {loadWorkshopField} from './workshop-field.js?v=21';
-import {fuelChannel,shooterProfile} from './shooters.js?v=12';
+import {fuelChannel,shooterProfile} from './shooters.js?v=13';
 import {buildArena,HUB_X,TRENCH_CLEARANCE} from './arena.js?v=26';
-import {activateSound,initMenu,menuOpen,settings,sound} from './menu.js?v=27';
+import {activateSound,initMenu,menuOpen,settings,sound} from './menu.js?v=28';
 import * as T from 'three';
 import R from './rapier.js';
 import {RoomEnvironment} from './RoomEnvironment.js';
-import {loadRobot,disposeRobot,FuelGrid} from './robot.js?v=15';
+import {loadRobot,disposeRobot,FuelGrid} from './robot.js?v=16';
 import {STEP,RADIUS,DRIVE_SPEED,clamp,wrap,stick,wheelForce,shotVelocity} from './physics.js?v=23';
 
 const $=id=>document.getElementById(id);
@@ -311,7 +311,7 @@ function drive(cmd,dt) {
     let requested=-cmd.turn*6.4;
     if(mode==='field'&&cmd.shoot&&!activeModel.channels[0].pivot){
         const channel=activeModel.channels[arrows[0]?.lane??nextLane%activeModel.channels.length];
-        const muzzle=globalPoint(channel.points.at(-1));
+        const muzzle=globalPoint(shooterRoute(channel,robot.hoodRotation(spin)).at(-1));
         const outlet=channel.forward.clone().applyQuaternion(q);
         const desired=hubShotTarget(body.translation(),channel,outlet).sub(muzzle);
         const error=wrap(Math.atan2(desired.z,desired.x)-Math.atan2(outlet.z,outlet.x));
@@ -418,7 +418,7 @@ function hubShotTarget(position,channel,direction){
 }
 function shooterRoute(channel,hoodRotation){
     const {points,pivot,yaw}=channel;
-    if(!pivot)return points;
+    if(!pivot&&!hoodRotation)return points;
     return points.map((point,index)=>{
         // The hopper and vertical transfer are fixed to the chassis.
         if(index<2)return point;
@@ -426,7 +426,7 @@ function shooterRoute(channel,hoodRotation){
         if(hoodRotation&&index>=points.length-2){
             next.sub(robot.hoodOrigin).applyQuaternion(hoodRotation).add(robot.hoodOrigin);
         }
-        return next.sub(pivot).applyAxisAngle(up,yaw).add(pivot);
+        return pivot?next.sub(pivot).applyAxisAngle(up,yaw).add(pivot):next;
     });
 }
 function feed(dt,cmd){

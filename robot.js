@@ -116,13 +116,14 @@ export async function loadRobot(row) {
         track.lane=lane;
         return pivot;
     });
-    // Orbit and Icarus release through hoods whose outlet moves as the
-    // hood pitches. Reference coordinates are measured at full spin.
-    const hoodName={'1690':'1690 | Shooter hood','5000':'5000 | Hood'}[row.id];
-    const hood=tracks.find(track=>track.prop==='quaternion'&&
-        track.node.name===sanitize(hoodName??''));
+    // Use the rig's adjustable hood as the moving reference for its
+    // throat and outlet. The measured landmarks are in the full-spin pose.
+    const hood=turretPivots.length>0&&row.id!=='1690'&&row.id!=='5000'?null:
+        tracks.find(track=>track.mode==='hood'&&track.prop==='quaternion'&&
+        /hood/i.test(track.node.name)&&!/pinion|left|right/i.test(track.node.name));
     const hoodOrigin=hood?wrapper.worldToLocal(hood.node.getWorldPosition(new T.Vector3())):null;
     const hoodParent=hood?.node.parent.getWorldQuaternion(new T.Quaternion());
+    const hoodParentInverse=hoodParent?.clone().invert();
     const hoodReference=hood?new T.Quaternion().fromArray(hood.sampler.evaluate(74/30)).invert():null;
     const hoodDelta=new T.Quaternion();
     const active=row.deploy/30-1/30;
@@ -131,7 +132,7 @@ export async function loadRobot(row) {
             if(!hood)return null;
             return hoodDelta.fromArray(hood.sampler.evaluate(74/30*spin))
                 .multiply(hoodReference).premultiply(hoodParent)
-                .multiply(hoodParent.clone().invert());
+                .multiply(hoodParentInverse);
         },
         apply({deploy,secondaryDeploy,hopper,aim,aims,spin,clock}) {
         for(const t of tracks){
