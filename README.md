@@ -23,3 +23,5 @@ The REBUILT practice layout includes perimeter walls, hubs, ramps, trenches and 
 References for the handling targets are [MoSim’s REBUILT trailer](https://www.youtube.com/watch?v=Nxmr45kVbKY), [MoSim’s drivetrain documentation](https://docs.mosimulator.com/modding/mechanisms/drivesetup/), and [the official changelog](https://github.com/MoSimulator/MoSimulator-Public/releases). The game, interface, and physics code were built separately.
 
 Turreted robots hold a world direction while the chassis turns in the sandbox. In REBUILT practice each turret aims independently using the nearest hub’s modeled AprilTag and the offset to the scoring opening. The turret waits until its outlet is aligned, then launches a simulated arc through the opening. Feeder outlets rotate with the turret pivots. Fixed drums and dumpers follow chassis heading.
+
+Trenches and individual driver stations fade when they block the view of the robot. The field remains solid during the fade.

@@ -1,5 +1,5 @@
 import {DRIVE_SPEED,DRIVE_ACCELERATION} from './physics.js?v=23';
-import {shooterProfile} from './shooters.js?v=10';
+import {shooterProfile} from './shooters.js?v=11';
 const rows=[
     ['forward','Drive forward','KeyW'],['back','Drive backward','KeyS'],
     ['left','Strafe left','KeyA'],['right','Strafe right','KeyD'],

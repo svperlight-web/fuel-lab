@@ -1,10 +1,10 @@
 import {FUEL_DIAMETER,hopperBounds,packingCells,intakePath,stepHopper} from './fuel-flow.js?v=2';
 import {hubEntry,hubChute,HUB_LIP,hubTarget} from './hub.js?v=3';
 import {FIELD_FUEL_COUNT,fieldFuel} from './field-fuel.js';
-import {loadWorkshopField} from './workshop-field.js?v=20';
-import {fuelChannel,shooterProfile} from './shooters.js?v=10';
+import {loadWorkshopField} from './workshop-field.js?v=21';
+import {fuelChannel,shooterProfile} from './shooters.js?v=11';
 import {buildArena,HUB_X,TRENCH_CLEARANCE} from './arena.js?v=26';
-import {activateSound,initMenu,menuOpen,settings,sound} from './menu.js?v=25';
+import {activateSound,initMenu,menuOpen,settings,sound} from './menu.js?v=26';
 import * as T from 'three';
 import R from './rapier.js';
 import {RoomEnvironment} from './RoomEnvironment.js';
@@ -247,11 +247,11 @@ function setup(row){
     }
     const shooter=shooterProfile(row.id);
     const channels=shooter.muzzles.map((muzzle,lane)=>{
-        const points=fuelChannel(row.id,lane,muzzle).map(p=>vec(...p));
+        const points=fuelChannel(row.id,muzzle).map(p=>vec(...p));
         return {points,pivot:shooter.type.includes('turret')?
             (robot.row.id===row.id?robot.turretPivots[lane]:null)??points[2]:null,forward:vec(...shooter.forward),yaw:0};
     });
-    activeModel={row,halfX,halfZ,shooter,channels};
+    activeModel={row,halfX,halfZ,shooter,channels,continuousHopper:row.id!=='1678'};
     const height=clamp(hi[2],.37,.89);
     activeModel.clearance=height;
     if(mode==='field'){
@@ -388,7 +388,7 @@ function currentIntakes(){
     if(secondaryDeploy>.82)routes.push(activeModel.rearRoute);
     return routes;
 }
-function reserveIntake(route){
+function reserveIntake(route,transfer){
     const mouth=route[0],axis=Math.abs(mouth.x)>=Math.abs(mouth.z)?'x':'z';
     const across=axis==='x'?'z':'x';
     const sign=Math.sign(mouth[axis])||1;
@@ -398,7 +398,7 @@ function reserveIntake(route){
     for(const point of destinations){
         const entrance=point.clone();
         entrance[axis]=edge;
-        if(hasClearance(entrance,point))return {point,entrance};
+        if((!transfer||hasClearance(transfer,entrance))&&hasClearance(entrance,point))return {point,entrance};
     }
     return null;
 }
@@ -471,7 +471,7 @@ function feed(dt,cmd){
         if(routes.length){
             const rotation=quat(body),inverse=rotation.clone().invert(),center=body.translation();
             grid.cells.clear();
-            for(const ball of balls)if(ball.state==='floor')grid.add(ball,ball.body.translation());
+            for(const ball of balls)if(ball.state==='floor'||activeModel.continuousHopper&&ball.state==='flying'&&!(ball.clearance>0))grid.add(ball,ball.body.translation());
             for(const route of routes){
                 const [mouth,roller,transfer]=route;
                 const axis=Math.abs(mouth.x)>=Math.abs(mouth.z)?'x':'z';
@@ -484,19 +484,19 @@ function feed(dt,cmd){
                     const entry=vec(p.x-center.x,p.y-center.y,p.z-center.z).applyQuaternion(inverse);
                     const ahead=(entry[axis]-mouth[axis])*Math.sign(mouth[axis]);
                     if(ahead<-.09||ahead>.14||Math.abs(entry[across]-mouth[across])>span*.80||
-                        entry.y<.035||entry.y>.18)continue;
+                        entry.y<.035||entry.y>.19)continue;
                     const distance=Math.abs(ahead)+.20*Math.abs(entry[across]-mouth[across]);
                     if(distance<best){candidate={ball,entry};best=distance;}
                 }
                 if(!candidate)continue;
-                const reservation=reserveIntake(route);
-                if(!reservation)continue;
-                const {ball,entry}=candidate,{point,entrance}=reservation;
-                const lateral=entry[across]-mouth[across];
+                const lateral=candidate.entry[across]-mouth[across];
                 const touch=roller.clone();touch[across]+=lateral*.86;
                 const lift=transfer.clone();lift[across]+=lateral*.45;
+                const reservation=reserveIntake(route,activeModel.continuousHopper?lift:null);
+                if(!reservation)continue;
+                const {ball,entry}=candidate,{point,entrance}=reservation;
                 carryFuel(ball,'intake',entry);
-                captured.push({ball,index:0,points:[touch,lift,entrance,point],axis});
+                captured.push({ball,index:0,points:[touch,lift,entrance,point],axis,route});
                 sound('pickup');
                 break;
             }
@@ -504,7 +504,19 @@ function feed(dt,cmd){
     }
     if(captured.length){
         const pickup=captured[0];
-        if(moveThrough(pickup,pickup.points,dt,3.3)){
+        const path=pickup.points;
+        // Recheck the mouth of the hopper after the pile has shifted while
+        // the ball was on the rollers. The last two segments stay clear.
+        const movingPile=activeModel.continuousHopper;
+        if(movingPile&&pickup.index<2)moveThrough(pickup,path.slice(0,2),dt,3.8);
+        if(movingPile&&pickup.index===2&&(!hasClearance(path[1],path[2])||!hasClearance(path[2],path[3]))){
+            const opening=reserveIntake(pickup.route,path[1]);
+            if(opening){path[2]=opening.entrance;path[3]=opening.point;}
+            else pickup.waiting=true;
+        }
+        const ready=!movingPile||pickup.index>2||pickup.index===2&&hasClearance(path[1],path[2])&&hasClearance(path[2],path[3]);
+        pickup.waiting=pickup.index===2&&!ready;
+        if(ready&&moveThrough(pickup,path,dt,movingPile?3.8:3.3)){
             const {ball,axis}=pickup;
             const velocity=vec();
             velocity[axis]=Math.sign(ball.local[axis]-pickup.points.at(-2)[axis])*.48;
@@ -517,7 +529,7 @@ function feed(dt,cmd){
     const shooter=activeModel.shooter;
     const laneCount=activeModel.channels.length;
     const lane=nextLane%laneCount;
-    if(canRelease&&spin>.84&&!captured.length&&stored.length&&lastFire<=0&&
+    if(canRelease&&spin>.84&&(!captured.length||captured[0].waiting)&&stored.length&&lastFire<=0&&
         (turreted?arrows.every(a=>a.lane!==lane&&a.index>=3):!arrows.length)){
         const channel=activeModel.channels[lane];
         const inlet=channel.points[0];
@@ -528,7 +540,7 @@ function feed(dt,cmd){
         const edge=fromPositive?max[0]:min[0];
         const ordered=stored.slice().sort((a,b)=>
             (fromPositive?-1:1)*(a.local.x-b.local.x)||
-            a.local.distanceToSquared(inlet)-b.local.distanceToSquared(inlet));
+            a.local.distanceToSquared(inlet)-b.local.distanceToSquared(inlet)+.32*(a.local.y-b.local.y));
         const ball=ordered.find(item=>hasClearance(item.local,vec(edge,item.local.y,item.local.z),item));
         if(ball){
             const entry=vec(edge,ball.local.y,ball.local.z);
@@ -632,7 +644,7 @@ function tick(cmd){
     // A captured ball gets a stable opening into the pile. Resume the loose
     // simulation on handoff, including gravity and the robot's acceleration.
     const v=body.linvel();
-    if(!captured.length&&stored.length){
+    if((!captured.length||activeModel.continuousHopper&&(captured[0].index<2||captured[0].waiting))&&stored.length){
         const previous=activeModel.hopperVelocity;
         const force=vec((previous.x-v.x)*58,-9.81,(previous.z-v.z)*58)
             .clampLength(0,19).applyQuaternion(quat(body).invert());
@@ -705,6 +717,14 @@ if(verify){
     inspection.fuelCount=()=>({total:balls.length,staged:balls.filter(ball=>ball.staged).length});
     inspection.trenchClearance=()=>({robot:activeModel.clearance,field:TRENCH_CLEARANCE});
     inspection.fieldReady=()=>!!fieldArt;
+    inspection.cameraOcclusion=()=>{
+        const fade=fieldArt?.userData.fadeOccluders;
+        return fade?{
+            trench:fade(vec(2,.66,3.2),vec(5,.66,3.2),1),
+            station:fade(vec(9.2,1.2,3.02),vec(7.5,1.2,3.02),1),
+            clear:fade(vec(0,3,0),vec(0,.3,0),1)
+        }:null;
+    };
     inspection.shooter=id=>shooterProfile(id);
     inspection.turrets=()=>({aim,pivots:robot.turretPivots.map(x=>x.toArray()),lastLaunch});
     inspection.heading=radians=>{
@@ -821,6 +841,7 @@ if(!manualPhysics)requestAnimationFrame(function draw(now){
         sun.target.position.set(p.x,0,p.z);
         sun.position.set(p.x-5,12,p.z+6);
         camera.lookAt(camAt);
+        fieldArt?.userData.fadeOccluders?.(camera.position,camAt,dt);
     }
     let fuelMoved=false;
     for(let i=0;i<balls.length;i++){

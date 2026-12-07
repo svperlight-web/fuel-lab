@@ -85,6 +85,16 @@ function decodeCad(encoded){
  for(let i=0;i<binary.length;i++)bytes[i]=binary.charCodeAt(i);
  return bytes.buffer;
 }
+// Only the structure actually blocking the camera fades. Physics stays in
+// the arena colliders, so the appearance never changes the field boundary.
+const sightlines=[];
+function sightline(name,center,size){
+ const group=new T.Group();
+ group.name=name;cadField.add(group);
+ const bounds=new T.Box3().setFromCenterAndSize(center,size);
+ sightlines.push({group,bounds});
+ return group;
+}
 const cadField=new T.Group();
 cadField.name='FIRST FE-2026 field';
 for(const [surface,[vertexData,indexData,wide]] of Object.entries(cadPayload)){
@@ -169,10 +179,11 @@ for(const side of [-1,1]){
   hubShell.rod(a1,b1,.012,paint);
  }
 }
-const trenchAssembly=new Batch();
 for(const side of [-1,1])for(const edge of [-1,1]){
  const x=side*H,paint=side>0?0x2467e4:0xe13647;
  const armMid=(trenchStart+trenchEnd)/2,armSpan=trenchEnd-trenchStart;
+ const group=sightline('Trench',V(x,.66,edge*armMid),V(.34,.45,armSpan+.20));
+ const trenchAssembly=new Batch();
  trenchAssembly.box(x,(trenchTop+trenchClearance)/2,edge*armMid,trenchWidth,trenchTop-trenchClearance,armSpan,paint);
  // Pivot pedestal overlaps the arm and the existing trench riser.
  trenchAssembly.box(x,.588,edge*2.60,.29,.157,.31,paint);
@@ -187,9 +198,9 @@ for(const side of [-1,1])for(const edge of [-1,1]){
  trenchAssembly.box(x,.651,edge*(W-.007),.161,.068,.105,paint);
  const tagZ=edge*3.33;
  trenchAssembly.box(x,.765,tagZ,.060,.204,.206,0x64768a);
- for(const facing of [-1,1])placard(cadField,hubTag,x+facing*.032,.786,tagZ,.145,.145,facing*PI/2);
+ for(const facing of [-1,1])placard(group,hubTag,x+facing*.032,.786,tagZ,.145,.145,facing*PI/2);
+ trenchAssembly.mesh(group);
 }
-trenchAssembly.mesh(cadField);
 // Continuous rails make the perimeter readable behind the clear CAD panels.
 for(const side of [-1,1]){
  const z=side*(W+.017);
@@ -198,8 +209,8 @@ for(const side of [-1,1]){
  for(let i=0;i<=14;i++)hubShell.box((i/14*2-1)*L,.257,z,.029,.48,.038,0x8392a3);
 }
 // Three driver bays per alliance, with handed tower and outpost gaps.
-const stationPanels=new Batch(),stationGlass=new Batch(),venue=new Batch();
-const unlitPanels=new Batch(),trim=0xb0bcc9,bayFrame=0x46546a;
+const venue=new Batch();
+const trim=0xb0bcc9,bayFrame=0x46546a;
 const diamonds=texCanvas(512,256,(c,w,h)=>{
  c.fillStyle='#8190a1';c.fillRect(0,0,w,h);
  for(let row=0;row<15;row++)for(let col=0;col<22;col++){
@@ -218,8 +229,10 @@ for(const side of [-1,1]){
  const heading=-side*PI/2;
  for(const [i,slot] of bays.entries()){
   const z=slot*side,width=1.77;
+  const group=sightline('Driver station',V(x,1.05,z),V(.47,2.12,width+.08));
+  const stationPanels=new Batch(),stationGlass=new Batch(),unlitPanels=new Batch();
   stationPanels.box(x,.454,z,.047,.90,width,bayFrame);
-  const skin=placard(cadField,diamonds,x-side*.026,.455,z,width-.10,.80,heading);
+  const skin=placard(group,diamonds,x-side*.026,.455,z,width-.10,.80,heading);
   skin.material=new T.MeshStandardMaterial({map:diamonds,metalness:.42,roughness:.62,side:T.DoubleSide});
   stationPanels.box(x,.95,z,.10,.103,width+.04,trim);
   stationPanels.box(x+side*.19,.947,z,.40,.038,width-.11,0x384457);
@@ -227,7 +240,7 @@ for(const side of [-1,1]){
   for(const end of [-1,1])stationPanels.box(x,1.45,z+end*width/2,.078,1.045,.065,trim);
   stationGlass.box(x,1.45,z,.018,1.00,width-.072,0xaec9e8);
   stationPanels.box(x-side*.034,1.82,z,.022,.15,width-.08,accent);
-  placard(cadField,stationLabel[(side>0?3:0)+i],x-side*.048,1.82,z,.99,.116,heading);
+  placard(group,stationLabel[(side>0?3:0)+i],x-side*.048,1.82,z,.99,.116,heading);
   for(const dz of [-.58,.58]){
    stationPanels.box(x+side*.31,.50,z+dz,.06,.89,.065,bayFrame);
    stationPanels.box(x+side*.17,.034,z+dz,.36,.050,.08,trim);
@@ -235,7 +248,11 @@ for(const side of [-1,1]){
   const stackZ=z+.64*side;
   stationPanels.box(x,2.057,stackZ,.082,.13,.075,0x283345);
   unlitPanels.box(x,2.095,stackZ,.084,.038,.078,side>0?0x408eff:0xf34954);
+  stationPanels.mesh(group);
+  stationGlass.mesh(group,new T.MeshStandardMaterial({vertexColors:true,transparent:true,opacity:.21,roughness:.24,depthWrite:false}));
+  unlitPanels.mesh(group,new T.MeshBasicMaterial({vertexColors:true}));
  }
+ const stationPanels=new Batch();
  const towerZ=-side*.289;
  const wallX=x-side*.056;
  stationPanels.box(wallX,1.0,towerZ,.060,2.0,1.22,0x111924);
@@ -246,14 +263,17 @@ for(const side of [-1,1]){
   placard(cadField,hubTag,wallX-side*.032,.46,towerZ+edge*.205,.237,.237,heading);
  }
  stationPanels.box(side*7.72,.016,towerZ,1.12,.030,1.20,0x161e2a);
+ const towerLabel=sign('TOWER',side>0?'#214da1':'#a02535','#eaf0fa');
+ placard(cadField,towerLabel,wallX-side*.064,1.76,towerZ,.60,.105,heading);
+ const depotLabel=placard(cadField,sign('DEPOT',side>0?'#214da1':'#a02535','#eaf0fa'),
+   side*7.59,.015,side*1.96,.47,.12);
+ depotLabel.rotation.x=-PI/2;
  const outpostZ=-side*3.47;
  stationPanels.box(x+side*.08,1.31,outpostZ,.25,.093,.78,accent);
  placard(cadField,sign('OUTPOST',side>0?'#214da1':'#a02535','#eaf0fa'),x-side*.050,1.31,outpostZ,.69,.068,heading);
 
+ stationPanels.mesh(cadField);
 }
-stationPanels.mesh(cadField);
-stationGlass.mesh(cadField,new T.MeshStandardMaterial({vertexColors:true,transparent:true,opacity:.21,roughness:.24,depthWrite:false}));
-unlitPanels.mesh(cadField,new T.MeshBasicMaterial({vertexColors:true}));
 // Original venue dressing sits outside the regulation footprint.
 venue.box(0,.49,-5.72,5.80,.91,.78,0x374255);
 venue.box(0,.98,-5.72,5.96,.09,.84,0x8490a1);
@@ -319,5 +339,37 @@ for(const side of [-1,1]){
 hubNet.mesh(cadField);
 scene.add(cadField);
 scene.rotation.y=Math.PI;
+const ray=new T.Ray(),hit=V();
+for(const item of sightlines){
+ item.alpha=1;item.parts=[];
+ item.group.traverse(mesh=>{
+  if(!mesh.isMesh)return;
+  mesh.material=mesh.material.clone();
+  const {opacity,transparent,depthWrite}=mesh.material;
+  item.parts.push({mesh,opacity,transparent,depthWrite});
+ });
+}
+scene.userData.fadeOccluders=(eye,target,dt)=>{
+ let faded=0;
+ ray.origin.copy(eye);ray.direction.copy(target).sub(eye).normalize();
+ const distance=eye.distanceTo(target);
+ for(const item of sightlines){
+  const blocked=ray.intersectBox(item.bounds,hit)&&eye.distanceTo(hit)<distance-.08;
+  const goal=blocked?.18:1;
+  if(blocked)faded++;
+  item.alpha+=(goal-item.alpha)*Math.min(1,dt*13);
+  if(Math.abs(goal-item.alpha)<.012)item.alpha=goal;
+  for(const part of item.parts){
+   const material=part.mesh.material,fade=item.alpha<.99;
+   material.opacity=part.opacity*item.alpha;
+   if(material.transparent!==(fade||part.transparent)){
+    material.transparent=fade||part.transparent;
+    material.needsUpdate=true;
+   }
+   material.depthWrite=!fade&&part.depthWrite;
+  }
+ }
+ return faded;
+};
 return scene;
 }

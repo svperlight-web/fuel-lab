@@ -36,9 +36,15 @@ const feederLandmarks={
     '7769': [[.12,.24,0],[-.08,.35,0],[-.20,.47,0]],
     '9072': [[.10,.20,0],[-.015,.275,0],[-.111,.35,0]],
 };
-export function fuelChannel(id,lane,muzzle){
+export function fuelChannel(id,muzzle){
     const points=feederLandmarks[id];
     const shared=id==='1706'||id==='9072'||profiles[id][6].length>2||id==='1425';
-    return points.map(([x,y,z],i)=>[x,y,shared?muzzle[2]*(i===0?.68:1):z])
-        .concat([muzzle]);
+    const path=points.map(([x,y,z],i)=>[x,y,shared?muzzle[2]*(i===0?.68:1):z]);
+    // Align the last few centimeters with the barrel, before handing the
+    // ball back to field physics. The individual drum lanes stay separate.
+    if(id!=='9072'&&id!=='1678'){
+        const [fx,,fz]=exitForward[id]??[-1,0,0];
+        path[2]=[muzzle[0]-.064*fx,muzzle[1]-.043,muzzle[2]-.064*fz];
+    }
+    return [...path,muzzle];
 }
