@@ -8,7 +8,7 @@ import {activateSound,initMenu,menuOpen,settings,sound} from './menu.js?v=27';
 import * as T from 'three';
 import R from './rapier.js';
 import {RoomEnvironment} from './RoomEnvironment.js';
-import {loadRobot,disposeRobot,FuelGrid} from './robot.js?v=14';
+import {loadRobot,disposeRobot,FuelGrid} from './robot.js?v=15';
 import {STEP,RADIUS,DRIVE_SPEED,clamp,wrap,stick,wheelForce,shotVelocity} from './physics.js?v=23';
 
 const $=id=>document.getElementById(id);
@@ -416,8 +416,22 @@ function hubShotTarget(position,channel,direction){
     const lateral=vec(-direction.z,0,direction.x).normalize();
     return target.addScaledVector(lateral,clamp(muzzleOffset.dot(lateral),-.28,.28));
 }
+function shooterRoute(channel,hoodRotation){
+    const {points,pivot,yaw}=channel;
+    if(!pivot)return points;
+    return points.map((point,index)=>{
+        // The hopper and vertical transfer are fixed to the chassis.
+        if(index<2)return point;
+        const next=point.clone();
+        if(hoodRotation&&index>=points.length-2){
+            next.sub(robot.hoodOrigin).applyQuaternion(hoodRotation).add(robot.hoodOrigin);
+        }
+        return next.sub(pivot).applyAxisAngle(up,yaw).add(pivot);
+    });
+}
 function feed(dt,cmd){
     const turreted=activeModel.shooter.type.includes('turret');
+    const hoodRotation=robot.row.id===activeModel.row.id?robot.hoodRotation(spin):null;
     if(turreted){
         const p=body.translation(),rotation=quat(body),inverse=rotation.clone().invert();
         const pass=cmd.pass&&!cmd.shoot;
@@ -426,9 +440,8 @@ function feed(dt,cmd){
         if(pass)target.set((activeModel.hubSide??-1)*(HUB_X+1.72),.075,(Math.sign(p.z)||1)*clamp(Math.abs(p.z),1.91,2.60));
         const v=body.linvel(),omega=body.angvel();
         for(const channel of activeModel.channels){
-            const {points,pivot,yaw}=channel;
-            const muzzleOffset=points.at(-1).clone().sub(pivot).applyAxisAngle(up,yaw)
-                .add(pivot).applyQuaternion(rotation);
+            const {yaw}=channel;
+            const muzzleOffset=shooterRoute(channel,hoodRotation).at(-1).clone().applyQuaternion(rotation);
             const motion=vec(omega.x,omega.y,omega.z).cross(muzzleOffset).add(v);
             const direction=mode==='field'?target.clone().sub(p).sub(muzzleOffset)
                 .addScaledVector(motion,-flight*(pass?.36:1)):vec(-1,0,0);
@@ -551,25 +564,28 @@ function feed(dt,cmd){
             arrows.push({ball,index:0,lane,entry,yaw:channel.yaw});
         }
     }
+    const currentHood=hoodRotation?robot.hoodRotation(spin):null;
     for(let i=0;i<arrows.length;i++){
         const a=arrows[i],ball=a.ball;
-        const {pivot,yaw,points:route,forward}=activeModel.channels[a.lane];
-        const points=[a.entry,...route.map((point,index)=>pivot&&index>=2?
-            point.clone().sub(pivot).applyAxisAngle(up,yaw).add(pivot):point)];
+        const channel=activeModel.channels[a.lane];
+        const {pivot,yaw,forward}=channel;
+        const points=[a.entry,...shooterRoute(channel,currentHood)];
         // Once loaded into a turret its fuel rotates with the mechanism.
         // Otherwise a turn cuts a straight diagonal through the side plate.
-        if(pivot&&a.index>=4){
+        if(pivot&&a.index>=4&&a.index<points.length-1){
             ball.local.sub(pivot).applyAxisAngle(up,wrap(yaw-a.yaw)).add(pivot);
         }
         a.yaw=yaw;
+        const throat=points.at(-2),opening=points.at(-1);
+        // Rebuild the fuel center from its position in the bore every tick.
+        // The whole segment moves with the turret and hood between ticks.
+        if(a.index===points.length-1)setBoreProgress(a,throat,opening,0);
         if(!canRelease||spin<.72){
-            if(a.index===points.length-1)ball.local.copy(points.at(-2));
+            if(a.index===points.length-1)setBoreProgress(a,throat,opening,-dt*2.1);
             continue;
         }
         const liftSpeed=shooter.type.includes('turret')?2.6:4.6;
         if(a.index<points.length-1&&!moveThrough(a,points.slice(0,-1),dt,liftSpeed))continue;
-        // Treat the throat as a stop even when the cycle is faster than one step.
-        const throat=points.at(-2);
         if(elapsed+STEP*.001<nextRelease)continue;
         const muzzle=globalPoint(points.at(-1));
         const pass=cmd.pass&&!cmd.shoot;
@@ -592,11 +608,10 @@ function feed(dt,cmd){
         const intercept=hubDelta.clone().addScaledVector(motion,-shooter.flight);
         intercept.y=0;
         if(hubShot&&direction.dot(intercept.clone().normalize())<Math.cos(pivot?.10:.075)){
-            ball.local.copy(throat);
-            a.index=points.length-1;
+            setBoreProgress(a,throat,opening,-dt*2.1);
             continue;
         }
-        if(!moveThrough(a,points,dt,pivot?4.2:5.4))continue;
+        if(!setBoreProgress(a,throat,opening,dt*(pivot?4.2:5.4)))continue;
         const flight=Math.max(shooter.flight,Math.sqrt(2*Math.max(0,target.y-muzzle.y)/9.81)+.15);
         const v=hubShot?hubLaunchVelocity(muzzle,target,flight):shotVelocity(muzzle,direction,motion,spin,{
             pass,range:pass?passRange:5,height:pass?.075:muzzle.y,
@@ -621,6 +636,12 @@ function feed(dt,cmd){
         ball.state='flying';shots++;sound('shot');
         arrows.splice(i--,1);
     }
+}
+function setBoreProgress(guide,throat,opening,distance){
+    const length=throat.distanceTo(opening);
+    guide.boreProgress=clamp((guide.boreProgress??0)+distance/length,0,1);
+    guide.ball.local.copy(throat).lerp(opening,guide.boreProgress);
+    return guide.boreProgress===1;
 }
 function hubLaunchVelocity(muzzle,target,flight){
     const steps=Math.round(flight/STEP);

@@ -116,8 +116,23 @@ export async function loadRobot(row) {
         track.lane=lane;
         return pivot;
     });
+    // Orbit and Icarus release through hoods whose outlet moves as the
+    // hood pitches. Reference coordinates are measured at full spin.
+    const hoodName={'1690':'1690 | Shooter hood','5000':'5000 | Hood'}[row.id];
+    const hood=tracks.find(track=>track.prop==='quaternion'&&
+        track.node.name===sanitize(hoodName??''));
+    const hoodOrigin=hood?wrapper.worldToLocal(hood.node.getWorldPosition(new T.Vector3())):null;
+    const hoodParent=hood?.node.parent.getWorldQuaternion(new T.Quaternion());
+    const hoodReference=hood?new T.Quaternion().fromArray(hood.sampler.evaluate(74/30)).invert():null;
+    const hoodDelta=new T.Quaternion();
     const active=row.deploy/30-1/30;
-    return {wrapper,tracks,row,trimmedTriangles,turretPivots,
+    return {wrapper,tracks,row,trimmedTriangles,turretPivots,hoodOrigin,
+        hoodRotation(spin){
+            if(!hood)return null;
+            return hoodDelta.fromArray(hood.sampler.evaluate(74/30*spin))
+                .multiply(hoodReference).premultiply(hoodParent)
+                .multiply(hoodParent.clone().invert());
+        },
         apply({deploy,secondaryDeploy,hopper,aim,aims,spin,clock}) {
         for(const t of tracks){
             let sample=0;
