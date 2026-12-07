@@ -2,9 +2,9 @@ import {FUEL_DIAMETER,hopperBounds,packingCells,intakePath,stepHopper} from './f
 import {hubEntry,hubChute,HUB_LIP,hubTarget} from './hub.js?v=3';
 import {FIELD_FUEL_COUNT,fieldFuel} from './field-fuel.js';
 import {loadWorkshopField} from './workshop-field.js?v=21';
-import {fuelChannel,shooterProfile} from './shooters.js?v=11';
+import {fuelChannel,shooterProfile} from './shooters.js?v=12';
 import {buildArena,HUB_X,TRENCH_CLEARANCE} from './arena.js?v=26';
-import {activateSound,initMenu,menuOpen,settings,sound} from './menu.js?v=26';
+import {activateSound,initMenu,menuOpen,settings,sound} from './menu.js?v=27';
 import * as T from 'three';
 import R from './rapier.js';
 import {RoomEnvironment} from './RoomEnvironment.js';
@@ -548,7 +548,7 @@ function feed(dt,cmd){
             nextLane=lane+1;
             stored.splice(stored.indexOf(ball),1);
             ball.state='feeding';
-            arrows.push({ball,index:0,lane,entry});
+            arrows.push({ball,index:0,lane,entry,yaw:channel.yaw});
         }
     }
     for(let i=0;i<arrows.length;i++){
@@ -556,10 +556,20 @@ function feed(dt,cmd){
         const {pivot,yaw,points:route,forward}=activeModel.channels[a.lane];
         const points=[a.entry,...route.map((point,index)=>pivot&&index>=2?
             point.clone().sub(pivot).applyAxisAngle(up,yaw).add(pivot):point)];
-        // Keep the ball attached to the animated outlet while it waits for aim.
-        if(!canRelease||spin<.72)continue;
+        // Once loaded into a turret its fuel rotates with the mechanism.
+        // Otherwise a turn cuts a straight diagonal through the side plate.
+        if(pivot&&a.index>=4){
+            ball.local.sub(pivot).applyAxisAngle(up,wrap(yaw-a.yaw)).add(pivot);
+        }
+        a.yaw=yaw;
+        if(!canRelease||spin<.72){
+            if(a.index===points.length-1)ball.local.copy(points.at(-2));
+            continue;
+        }
         const liftSpeed=shooter.type.includes('turret')?2.6:4.6;
         if(a.index<points.length-1&&!moveThrough(a,points.slice(0,-1),dt,liftSpeed))continue;
+        // Treat the throat as a stop even when the cycle is faster than one step.
+        const throat=points.at(-2);
         if(elapsed+STEP*.001<nextRelease)continue;
         const muzzle=globalPoint(points.at(-1));
         const pass=cmd.pass&&!cmd.shoot;
@@ -582,7 +592,7 @@ function feed(dt,cmd){
         const intercept=hubDelta.clone().addScaledVector(motion,-shooter.flight);
         intercept.y=0;
         if(hubShot&&direction.dot(intercept.clone().normalize())<Math.cos(pivot?.10:.075)){
-            ball.local.copy(points.at(-2));
+            ball.local.copy(throat);
             a.index=points.length-1;
             continue;
         }
