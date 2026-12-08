@@ -8,7 +8,7 @@ import {activateSound,initMenu,menuOpen,settings,sound} from './menu.js?v=30';
 import * as T from 'three';
 import R from './rapier.js';
 import {RoomEnvironment} from './RoomEnvironment.js';
-import {loadRobot,disposeRobot,FuelGrid} from './robot.js?v=18';
+import {loadRobot,disposeRobot,FuelGrid} from './robot.js?v=19';
 import {STEP,RADIUS,DRIVE_SPEED,clamp,wrap,stick,wheelForce,shotVelocity} from './physics.js?v=23';
 
 const $=id=>document.getElementById(id);

@@ -131,34 +131,26 @@ export async function loadRobot(row) {
         const mid=(bounds.max.z+bounds.min.z)/2;
         const halfWidth=(bounds.max.z-bounds.min.z)/2;
         if(halfWidth<.05)return;
-        const vertex=new T.Vector3(),values=new Float32Array(position.count*3);
+        const vertex=new T.Vector3(),weights=new Float32Array(position.count);
         for(let i=0;i<position.count;i++){
             const z=vertex.fromBufferAttribute(position,i).applyMatrix4(mesh.matrixWorld).z;
-            const weight=Math.max(0,1-Math.abs(z-mid)/halfWidth);
-            vertex.copy(localUp).multiplyScalar(weight);
-            if(!geometry.morphTargetsRelative){
-                vertex.x+=position.getX(i);vertex.y+=position.getY(i);vertex.z+=position.getZ(i);
-            }
-            vertex.toArray(values,i*3);
+            weights[i]=Math.max(0,1-Math.abs(z-mid)/halfWidth);
         }
-        const morph=geometry.morphAttributes.position??=[];
-        const index=morph.length;
-        morph.push(new T.Float32BufferAttribute(values,3));
-        // Three.js packs every existing morph channel at each target index.
-        for(const channel of ['normal','color']){
-            const targets=geometry.morphAttributes[channel];
-            if(!targets?.length)continue;
-            const base=geometry.attributes[channel];
-            const size=targets[0].itemSize;
-            const neutral=new Float32Array(position.count*size);
-            if(!geometry.morphTargetsRelative){
-                for(let i=0;i<position.count;i++)
-                    for(let axis=0;axis<size;axis++)neutral[i*size+axis]=base.getComponent(i,axis);
-            }
-            targets.push(new T.Float32BufferAttribute(neutral,size));
-        }
-        mesh.updateMorphTargets();
-        fabrics.push({mesh,index});
+        geometry.setAttribute('hopperNetWeight',new T.Float32BufferAttribute(weights,1));
+        const bend={value:new T.Vector3()};
+        const flexMaterial=source=>{
+            const material=source.clone();
+            material.onBeforeCompile=shader=>{
+                shader.uniforms.hopperNetBend=bend;
+                shader.vertexShader=shader.vertexShader.replace('#include <common>',
+                    '#include <common>\nattribute float hopperNetWeight;\nuniform vec3 hopperNetBend;')
+                    .replace('#include <morphtarget_vertex>',
+                        '#include <morphtarget_vertex>\ntransformed += hopperNetWeight * hopperNetBend;');
+            };
+            return material;
+        };
+        mesh.material=Array.isArray(mesh.material)?mesh.material.map(flexMaterial):flexMaterial(mesh.material);
+        fabrics.push({bend,localUp});
     });
     const turretTracks=tracks.filter(t=>t.mode==='aim'&&t.prop==='quaternion')
         .map(track=>({track,pivot:wrapper.worldToLocal(track.node.getWorldPosition(new T.Vector3()))}))
@@ -209,7 +201,7 @@ export async function loadRobot(row) {
                 t.node.quaternion.copy(yaw).multiply(initial);
             }else t.node[t.prop].fromArray(values);
         }
-        for(const {mesh,index} of fabrics)mesh.morphTargetInfluences[index]=netFlex;
+        for(const {bend,localUp} of fabrics)bend.value.copy(localUp).multiplyScalar(netFlex);
     }};
 }
 
