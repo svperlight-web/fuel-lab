@@ -277,6 +277,7 @@ function setup(row){
     activeModel.hopperTravel=travel;
     activeModel.stowedWall=max[0];
     activeModel.intakeSamples={};
+    activeModel.intakeBlocked=new Map();
     if(verify)activeModel.testFuel=packingCells(row.id).map(point=>vec(...point));
 
     activeModel.hopperVelocity=vec();
@@ -412,27 +413,36 @@ function reserveIntake(axis,sign,transfer,ignore){
     const entry=vec(),point=vec();
     const reservations=captured.filter(pickup=>pickup!==ignore);
     const free=(a,b)=>hasClearance(a,b)&&reservations.every(pickup=>
-        clearsBall(a,b,pickup.ball.local)&&pickup.points.every(p=>clearsBall(a,b,p)));
+        clearsBall(a,b,pickup.ball.local)&&clearsBall(a,b,pickup.points.at(-1)));
     const slices=Math.max(1,Math.ceil((upper-lower)/.053));
     const search=activeModel.intakeSamples[axis]??=Array.from({length:slices+1},(_,k)=>
         lower+(upper-lower)*k/slices);
-    const lanes=[near,...search].sort((a,b)=>Math.abs(a-near)-Math.abs(b-near));
+    const lanes=[near,...search];
     const top=max[1]-inset,bottom=min[1]+inset;
-    // Asura's feed drum sits below the lip of the storage compartment.
-    const start=activeModel.row.id==='9072'?top:clamp(transfer.y+.034,bottom,top);
-    for(let lift=0;lift<=Math.ceil((top-start)/.053);lift++){
-        entry.y=point.y=Math.min(top,start+lift*.053);
-        entry[axis]=(transfer[axis]-edge)*sign<0?
-            clamp(transfer[axis],min[i]+inset,max[i]-inset):edge;
-        for(const side of lanes){
-            entry[across]=point[across]=side;
+    const preferred=activeModel.row.id==='9072'?top:clamp(transfer.y+.034,bottom,top);
+    const levels=Math.max(1,Math.ceil((top-bottom)/.04));
+    const heights=[preferred,...Array.from({length:levels+1},(_,k)=>bottom+(top-bottom)*k/levels)]
+        .sort((a,b)=>Math.abs(a-preferred)-Math.abs(b-preferred));
+    const inner=sign>0?min[i]+inset:max[i]-inset;
+    const entryAxis=(transfer[axis]-edge)*sign<0?
+        clamp(transfer[axis],min[i]+inset,max[i]-inset):edge;
+    const reach=(entryAxis-inner)*sign;
+    const rows=Math.max(1,Math.ceil(reach/.048));
+    const orderedLanes=lanes.sort((a,b)=>Math.abs(a-near)-Math.abs(b-near));
+    for(const y of heights){
+        entry.y=point.y=y;
+        entry[axis]=entryAxis;
+        for(const side of orderedLanes){
+            entry[across]=side;
             if(!free(transfer,entry))continue;
-            // Try an upper handoff into open space. Gravity decides where
-            // fuel settles after crossing the lip.
-            for(const depth of [inset+.035,inset+.088,inset+.015,inset,.021,0]){
-                point[axis]=clamp(entry[axis]-sign*depth,min[i]+inset,max[i]-inset);
-                if(point[axis]<min[i]+inset-1e-6||point[axis]>max[i]-inset+1e-6)continue;
-                if(free(entry,point))return {point:point.clone(),entrance:entry.clone()};
+            // Search the reachable interior, including pockets across the
+            // opening from a blocked lane or against the far wall.
+            for(let row=rows;row>=0;row--){
+                point[axis]=clamp(entryAxis-sign*reach*row/rows,min[i]+inset,max[i]-inset);
+                for(const destination of [side,...orderedLanes]){
+                    point[across]=destination;
+                    if(free(entry,point))return {point:point.clone(),entrance:entry.clone()};
+                }
             }
         }
     }
@@ -454,6 +464,7 @@ function releaseIntoHopper(pickup,velocity){
     // where it meets the tread. Model that once at contact, then let it roll.
     const across=axis==='x'?'z':'x';
     const tread=elapsed*43+pickup.mouth[across]*37;
+    speed[across]+=clamp((pickup.points.at(-1)[across]-ball.local[across])*2,-.42,.42);
     speed[across]+=Math.sin(tread)*.34;
     const spin=up.clone().cross(speed).multiplyScalar(1/RADIUS);
     storeFuel(ball,ball.local,speed,spin);
@@ -527,6 +538,8 @@ function advanceIntake(pickup,dt){
 function intakeFuel(routes){
     if(!routes.length||captured.length>=3)return;
     const rotation=quat(body),inverse=rotation.clone().invert(),center=body.translation();
+    const chassisVelocity=body.linvel();
+    const approach=vec(chassisVelocity.x,chassisVelocity.y,chassisVelocity.z).applyQuaternion(inverse);
     grid.cells.clear();
     for(const ball of balls)
         if(ball.state==='floor'||ball.state==='flying'&&!(ball.clearance>0))grid.add(ball,ball.body.translation());
@@ -543,7 +556,7 @@ function intakeFuel(routes){
             const entry=vec(p.x-center.x,p.y-center.y,p.z-center.z).applyQuaternion(inverse);
             const ahead=(entry[axis]-mouth[axis])*sign;
             const lateral=entry[across]-mouth[across];
-            if(ahead<-.10||ahead>RADIUS+.028||Math.abs(lateral)>span*.82||entry.y<.025||entry.y>.19)continue;
+            if(ahead<-.10||ahead>RADIUS+.025+clamp(approach[axis]*sign,0,5.1)*STEP||Math.abs(lateral)>span*.82||entry.y<.025||entry.y>.19)continue;
             candidates.push({ball,entry,lateral,distance:Math.abs(ahead)});
         }
         candidates.sort((a,b)=>a.distance-b.distance);
@@ -557,8 +570,13 @@ function intakeFuel(routes){
             }
             if(captured.some(other=>!clearsBall(entry,touch,other.ball.local)||
                 !clearsBall(touch,lift,other.ball.local)||other.points.some(p=>!clearsBall(touch,lift,p))))continue;
+            const lane=axis+':'+sign+':'+Math.round(lift[across]/.06);
+            if((activeModel.intakeBlocked.get(lane)??0)>run)continue;
             const reservation=reserveIntake(axis,sign,lift);
-            if(!reservation)continue;
+            if(!reservation){
+                activeModel.intakeBlocked.set(lane,run+6);
+                continue;
+            }
             carryFuel(ball,'intake',entry);
             captured.push({ball,index:0,points:[touch,lift,reservation.entrance,reservation.point],axis,sign,mouth:entry,handoffVelocity:vec()});
             sound('pickup');
@@ -646,7 +664,7 @@ function feed(dt,cmd){
             clocks[name]=((clocks[name]||0)+dt*force*speed)%(Math.PI*2);
         }
     }
-    if(cmd.intake&&run%2===0)intakeFuel(currentIntakes());
+    if(cmd.intake&&(run%2===0||Math.hypot(velocity.x,velocity.z)>2))intakeFuel(currentIntakes());
     for(let i=captured.length-1;i>=0;i--){
         if(advanceIntake(captured[i],dt))captured.splice(i,1);
     }
@@ -854,7 +872,7 @@ function tick(cmd){
             const inlet=activeModel.channels[0].points[1];
             roller=vec(Math.sign(inlet.x-(min[0]+max[0])/2)*1.1,0,0);
         }else if(cmd.intake){
-            roller=activeModel.row.id==='5000'?vec(0,0,deploy-secondaryDeploy).multiplyScalar(.6):vec(-.6,0,0);
+            roller=activeModel.row.id==='5000'?vec(0,0,deploy-secondaryDeploy).multiplyScalar(.6):vec(captured.length?-1.35:-.6,0,0);
         }
         activeModel.hopperWorld.step(stored,force,rotating,turnAcceleration,roller,captured,arrows);
     }
