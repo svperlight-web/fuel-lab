@@ -28,13 +28,15 @@ const cadHoppers={
     '9072': {front:[.249,.528],floor:[[.207,.320],[.210,.315]],roof:[[.459,.630],[.452,.510]],width:.352}
 };
 const hopperTravel={'1678':.276};
+const netRobots=new Set(['581','1114','1678','1690','1706','6328','7769','9072']);
 export function hopperBounds(id){
     const [min,max]=hoppers[id];
     const cad=cadHoppers[id];
-    if(!cad)return {min,max:max.slice(),travel:hopperTravel[id]??0};
+    const net=netRobots.has(id);
+    if(!cad)return {min,max:max.slice(),travel:hopperTravel[id]??0,net,flex:0};
     return {min:[min[0],Math.min(...cad.floor.flat()),-cad.width],
         max:[cad.front[0],Math.max(...cad.roof.flat()),cad.width],
-        travel:cad.front[1]-cad.front[0],cad,extension:0};
+        travel:cad.front[1]-cad.front[0],cad,extension:0,net,flex:0};
 }
 
 function panel(bin,pair){
@@ -43,11 +45,14 @@ function panel(bin,pair){
     const end=profiles[0][1]+(profiles[1][1]-profiles[0][1])*t;
     return {start,end,slope:(end-start)/(bin.max[0]-bin.min[0])};
 }
-export function hopperHeights(bin,x,clearance){
-    if(!bin.cad)return [bin.min[1]+clearance,bin.max[1]-clearance];
+export function hopperHeights(bin,x,clearance,z=0,bowHeight=bin.flex??0){
+    const width=(bin.max[2]-bin.min[2])*.5;
+    const center=(bin.max[2]+bin.min[2])*.5;
+    const bow=bowHeight*Math.max(0,1-(Math.abs(z-center)+clearance)/width);
+    if(!bin.cad)return [bin.min[1]+clearance,bin.max[1]-clearance+bow];
     const floor=panel(bin,'floor'),roof=panel(bin,'roof'),dx=x-bin.min[0];
     return [floor.start+dx*floor.slope+clearance*Math.hypot(1,floor.slope),
-        roof.start+dx*roof.slope-clearance*Math.hypot(1,roof.slope)];
+        roof.start+dx*roof.slope-clearance*Math.hypot(1,roof.slope)+bow];
 }
 
 // Round fuel packs in staggered rows. Every candidate has wall clearance
@@ -105,7 +110,7 @@ export function createHopperWorld(R,bin,dt){
     const center={x:(x0+x1)/2,y:(y0+y1)/2,z:(z0+z1)/2};
     const half={x:(x1-x0)/2,y:(y1-y0)/2,z:(z1-z0)/2};
     const stretch=[],panels=[];
-    let front,previousEdge=x1;
+    let front,previousEdge=x1,previousFlex=0;
     const axes=['x','y','z'];
     for(const axis of axes){
         for(const sign of [-1,1]){
@@ -115,19 +120,19 @@ export function createHopperWorld(R,bin,dt){
             const wall=world.createCollider(R.ColliderDesc.cuboid(size.x,size.y,size.z)
                 .setTranslation(position.x,position.y,position.z)
                 .setFriction(axis==='y'?.22:.16).setRestitution(.24));
-            if(axis==='y'&&bin.cad)panels.push({wall,sign});
+            if(axis==='y'&&(bin.cad||(bin.net&&sign>0)))panels.push({wall,sign});
             else if(axis!=='x')stretch.push({wall,size,position});
             else if(sign>0)front={wall,position};
         }
     }
     function placePanels(){
         for(const {wall,sign} of panels){
-            const {start,end,slope}=panel(bin,sign>0?'roof':'floor');
+            const {start,end,slope}=bin.cad?panel(bin,sign>0?'roof':'floor'):{start:y1,end:y1,slope:0};
             const angle=Math.atan(slope),offset=sign*(thickness-skin);
             const span=bin.max[0]-min[0];
             wall.setHalfExtents({x:Math.hypot(span,end-start)*.5+.07,y:thickness,z:half.z+thickness});
             wall.setTranslation({x:(bin.max[0]+min[0])*.5-Math.sin(angle)*offset,
-                y:(start+end)*.5+Math.cos(angle)*offset,z:center.z});
+                y:(start+end)*.5+Math.cos(angle)*offset+(sign>0?bin.flex:0),z:center.z});
             wall.setRotation({x:0,y:0,z:Math.sin(angle/2),w:Math.cos(angle/2)});
         }
     }
@@ -156,6 +161,18 @@ export function createHopperWorld(R,bin,dt){
         step(balls,gravity,turn,turnAcceleration,roller,intakes,feeders){
             if(!balls.length)return;
             world.gravity=gravity;
+            if(bin.net){
+                let pressure=0;
+                for(const {local,hopperBody} of balls){
+                    const [,roof]=hopperHeights(bin,local.x,RADIUS,local.z,0);
+                    const centerBias=Math.max(0,1-Math.abs(local.z-center.z)/half.z);
+                    const lead=Math.min(.025,Math.max(0,hopperBody.linvel().y)*dt*3);
+                    pressure=Math.max(pressure,Math.min(1,Math.max(0,(local.y+lead-roof+.01)/.038))*centerBias);
+                }
+                // Damped fabric response under load, capped by the straps.
+                const want=pressure*.058;
+                bin.flex+=(want-bin.flex)*(1-Math.exp(-dt*(want>bin.flex?32:5)));
+            }
             const extension=max[0]-x1;
             if(Math.abs(max[0]-previousEdge)>.0005){
                 for(const {wall,size,position} of stretch){
@@ -163,8 +180,12 @@ export function createHopperWorld(R,bin,dt){
                     wall.setTranslation({...position,x:position.x+extension*.5});
                 }
                 front.wall.setTranslation({...front.position,x:front.position.x+extension});
-                placePanels();
                 previousEdge=max[0];
+            }
+            if(panels.length&&(Math.abs(bin.flex-previousFlex)>.0005||Math.abs(extension-(front?.extension??0))>.0005)){
+                placePanels();
+                previousFlex=bin.flex;
+                if(front)front.extension=extension;
             }
             const active=new Set();
             for(const {ball} of [...intakes,...feeders]){
@@ -202,7 +223,7 @@ export function createHopperWorld(R,bin,dt){
                 const p=ball.hopperBody.translation(),v=ball.hopperBody.linvel();
                 let outside=false;
                 for(const [i,axis] of axes.entries()){
-                    const [low,high]=axis==='y'?hopperHeights(bin,p.x,RADIUS+.0005):
+                    const [low,high]=axis==='y'?hopperHeights(bin,p.x,RADIUS+.0005,p.z):
                         [min[i]+RADIUS+.0005,max[i]-RADIUS-.0005];
                     if(p[axis]>=low&&p[axis]<=high)continue;
                     p[axis]=Math.min(high,Math.max(low,p[axis]));

@@ -37,6 +37,7 @@ function remove620LooseFasteners(wrapper) {
     const point=new T.Vector3();
     let removed=0;
     wrapper.updateMatrixWorld(true);
+
     wrapper.traverse(node=>{
         if(!node.isMesh||node.material.name!=='Custom | CAD finish (0.565, 0.565, 0.565)')return;
         const {geometry}=node;
@@ -109,6 +110,43 @@ export async function loadRobot(row) {
         }
     }
     wrapper.updateMatrixWorld(true);
+    const fabrics=[];
+    wrapper.traverse(mesh=>{
+        if(!mesh.isMesh)return;
+        let attached=false;
+        for(let node=mesh;node&&node!==wrapper;node=node.parent){
+            if(/hopper[_ .-]*(?:net|blanket)|match[_ .-]*hopper[_ .-]*net/i.test(node.name)){
+                attached=true;
+                break;
+            }
+        }
+        if(!attached)return;
+        const geometry=mesh.geometry.clone();
+        mesh.geometry=geometry;
+        const position=geometry.attributes.position;
+        const worldToMesh=mesh.matrixWorld.clone().invert();
+        const localUp=new T.Vector3(0,1,0).applyMatrix4(worldToMesh)
+            .sub(new T.Vector3().applyMatrix4(worldToMesh));
+        const bounds=new T.Box3().setFromObject(mesh,true);
+        const mid=(bounds.max.z+bounds.min.z)/2;
+        const halfWidth=(bounds.max.z-bounds.min.z)/2;
+        if(halfWidth<.05)return;
+        const vertex=new T.Vector3(),values=new Float32Array(position.count*3);
+        for(let i=0;i<position.count;i++){
+            const z=vertex.fromBufferAttribute(position,i).applyMatrix4(mesh.matrixWorld).z;
+            const weight=Math.max(0,1-Math.abs(z-mid)/halfWidth);
+            vertex.copy(localUp).multiplyScalar(weight);
+            if(!geometry.morphTargetsRelative){
+                vertex.x+=position.getX(i);vertex.y+=position.getY(i);vertex.z+=position.getZ(i);
+            }
+            vertex.toArray(values,i*3);
+        }
+        const morph=geometry.morphAttributes.position??=[];
+        const index=morph.length;
+        morph.push(new T.Float32BufferAttribute(values,3));
+        mesh.updateMorphTargets();
+        fabrics.push({mesh,index});
+    });
     const turretTracks=tracks.filter(t=>t.mode==='aim'&&t.prop==='quaternion')
         .map(track=>({track,pivot:wrapper.worldToLocal(track.node.getWorldPosition(new T.Vector3()))}))
         .sort((a,b)=>a.pivot.z-b.pivot.z);
@@ -134,7 +172,7 @@ export async function loadRobot(row) {
                 .multiply(hoodReference).premultiply(hoodParent)
                 .multiply(hoodParentInverse);
         },
-        apply({deploy,secondaryDeploy,hopper,aim,aims,spin,clock}) {
+        apply({deploy,secondaryDeploy,hopper,netFlex=0,aim,aims,spin,clock}) {
         for(const t of tracks){
             let sample=0;
             switch(t.mode){
@@ -158,6 +196,7 @@ export async function loadRobot(row) {
                 t.node.quaternion.copy(yaw).multiply(initial);
             }else t.node[t.prop].fromArray(values);
         }
+        for(const {mesh,index} of fabrics)mesh.morphTargetInfluences[index]=netFlex;
     }};
 }
 

@@ -1,4 +1,4 @@
-import {FUEL_DIAMETER,hopperBounds,hopperHeights,packingCells,intakePath,createHopperWorld} from './fuel-flow.js?v=7';
+import {FUEL_DIAMETER,hopperBounds,hopperHeights,packingCells,intakePath,createHopperWorld} from './fuel-flow.js?v=8';
 import {hubEntry,hubChute,HUB_LIP,hubTarget} from './hub.js?v=3';
 import {FIELD_FUEL_COUNT,fieldFuel} from './field-fuel.js?v=2';
 import {loadFortField} from './fort-field.js?v=4';
@@ -8,7 +8,7 @@ import {activateSound,initMenu,menuOpen,settings,sound} from './menu.js?v=30';
 import * as T from 'three';
 import R from './rapier.js';
 import {RoomEnvironment} from './RoomEnvironment.js';
-import {loadRobot,disposeRobot,FuelGrid} from './robot.js?v=16';
+import {loadRobot,disposeRobot,FuelGrid} from './robot.js?v=17';
 import {STEP,RADIUS,DRIVE_SPEED,clamp,wrap,stick,wheelForce,shotVelocity} from './physics.js?v=23';
 
 const $=id=>document.getElementById(id);
@@ -418,7 +418,7 @@ function reserveIntake(axis,sign,transfer,ignore){
     const search=activeModel.intakeSamples[axis]??=Array.from({length:slices+1},(_,k)=>
         lower+(upper-lower)*k/slices);
     const lanes=[near,...search];
-    const top=max[1]-inset,bottom=min[1]+inset;
+    const top=max[1]-inset+(activeModel.bin.flex??0),bottom=min[1]+inset;
     const preferred=activeModel.row.id==='9072'?top:clamp(transfer.y+.034,bottom,top);
     const levels=Math.max(1,Math.ceil((top-bottom)/.04));
     const heights=[preferred,...Array.from({length:levels+1},(_,k)=>bottom+(top-bottom)*k/levels)]
@@ -440,29 +440,35 @@ function reserveIntake(axis,sign,transfer,ignore){
         heights.unshift(clamp(pile+FUEL_DIAMETER*.82,bottom,top));
         heights.sort((a,b)=>Math.abs(a-pile-FUEL_DIAMETER*.85)-Math.abs(b-pile-FUEL_DIAMETER*.85));
     }
+    const measuredUpperPath=nearby.length>0&&Boolean(activeModel.bin.cad);
+    const landingOffsets=measuredUpperPath?[0,-.048,.055,-.092]:[0];
     for(const y of heights){
         entry.y=point.y=y;
         entry[axis]=entryAxis;
         for(const side of orderedLanes){
             entry[across]=side;
-            if(!free(transfer,entry))continue;
+            let rise=null;
+            if(!free(transfer,entry)){
+                if(!measuredUpperPath||y<=transfer.y+.045)continue;
+                rise=transfer.clone();
+                rise.y=y;
+                if(!free(transfer,rise)||!free(rise,entry))continue;
+            }
             // Search the reachable interior, including pockets across the
             // opening from a blocked lane or against the far wall.
             for(let row=rows;row>=0;row--){
                 point[axis]=clamp(entryAxis-sign*reach*row/rows,min[i]+inset,max[i]-inset);
-                let elevated=false;
-                if(axis==='x'){
-                    const [lo,hi]=hopperHeights(activeModel.bin,point.x,RADIUS+.007);
-                    if(point.y<lo||point.y>hi)continue;
-                    elevated=nearby.length>0&&point.y>lo+FUEL_DIAMETER*.62;
-                }
                 for(const destination of [side,...orderedLanes]){
                     point[across]=destination;
-                    // Drop upper-layer fuel onto the pile rather than into
-                    // an empty column where it will settle back to the floor.
-                    if(elevated&&!stored.some(({local})=>local.y<y-RADIUS&&
-                        local.distanceToSquared(point)<(FUEL_DIAMETER+.044)**2))continue;
-                    if(free(entry,point))return {point:point.clone(),entrance:entry.clone()};
+                    const [lo,hi]=hopperHeights(activeModel.bin,point.x,inset,point.z);
+                    for(const offset of landingOffsets){
+                        point.y=y+offset;
+                        if(point.y<lo||point.y>hi)continue;
+                        const elevated=nearby.length>0&&point.y>lo+FUEL_DIAMETER*.62;
+                        if(elevated&&!stored.some(({local})=>local.y<point.y-RADIUS&&
+                            local.distanceToSquared(point)<(FUEL_DIAMETER+.044)**2))continue;
+                        if(free(entry,point))return {point:point.clone(),entrance:entry.clone(),rise};
+                    }
                 }
             }
         }
@@ -472,7 +478,7 @@ function reserveIntake(axis,sign,transfer,ignore){
 function insideHopper(point){
     const {min,max}=activeModel.bin;
     const clearance=RADIUS+.005;
-    const [lo,hi]=hopperHeights(activeModel.bin,point.x,clearance);
+    const [lo,hi]=hopperHeights(activeModel.bin,point.x,clearance,point.z);
     return point.y>=lo&&point.y<=hi&&point.x>=min[0]+clearance&&point.x<=max[0]-clearance&&
         point.z>=min[2]+clearance&&point.z<=max[2]-clearance;
 }
@@ -537,8 +543,7 @@ function advanceIntake(pickup,dt){
             const opening=reserveIntake(axis,sign,current,pickup);
             if(opening){
                 pickup.index=2;
-                points[2]=opening.entrance;
-                points[3]=opening.point;
+                points.splice(2,points.length-2,...(opening.rise?[opening.rise]:[]),opening.entrance,opening.point);
                 pickup.blocked=0;
             }
         }
@@ -555,12 +560,13 @@ function advanceIntake(pickup,dt){
     if(finished)pickup.index++;
     // Keep roller contact while climbing into an upper pocket. Once past
     // the lip and climb, the ball settles under the hopper's rigid bodies.
-    const [floor]=hopperHeights(activeModel.bin,points[3].x,RADIUS);
-    const upperPocket=activeModel.row.id!=='6328'&&points[3].y>floor+RADIUS;
+    const pocket=points.at(-1);
+    const [floor]=hopperHeights(activeModel.bin,pocket.x,RADIUS,pocket.z);
+    const upperPocket=activeModel.row.id!=='6328'&&pocket.y>floor+RADIUS;
     // The intake carries fuel clear of the supporting layer before releasing
     // it. The pocket comes from the current ball positions, so its location
     // changes as the pile rolls and settles.
-    const lifting=upperPocket&&current.distanceToSquared(points[3])>(RADIUS*.36)**2;
+    const lifting=upperPocket&&current.distanceToSquared(pocket)>(RADIUS*.36)**2;
     if(pickup.index<points.length&&(!insideHopper(current)||lifting))return false;
     releaseIntoHopper(pickup,pickup.handoffVelocity);
     return true;
@@ -608,7 +614,8 @@ function intakeFuel(routes){
                 continue;
             }
             carryFuel(ball,'intake',entry);
-            captured.push({ball,index:0,points:[touch,lift,reservation.entrance,reservation.point],axis,sign,mouth:entry,handoffVelocity:vec()});
+            const points=[touch,lift,...(reservation.rise?[reservation.rise]:[]),reservation.entrance,reservation.point];
+            captured.push({ball,index:0,points,axis,sign,mouth:entry,handoffVelocity:vec()});
             sound('pickup');
             if(captured.length>=3)return;
         }
@@ -908,6 +915,7 @@ function tick(cmd){
         }
         activeModel.hopperWorld.step(stored,force,rotating,turnAcceleration,roller,captured,arrows);
     }
+    if(!stored.length)activeModel.bin.flex*=Math.exp(-STEP*5);
     activeModel.hopperVelocity.set(v.x,v.y,v.z);
     activeModel.hopperYaw=rotating;
 
@@ -1007,7 +1015,7 @@ if(verify){
     inspection.loadInspection=()=>{
         const {min,max}=activeModel.bin;
         const outside=stored.filter(({local:p})=>{
-            const [floor,roof]=hopperHeights(activeModel.bin,p.x,RADIUS-.001);
+            const [floor,roof]=hopperHeights(activeModel.bin,p.x,RADIUS-.001,p.z);
             return p.y<floor||p.y>roof||p.x-RADIUS<min[0]-.001||p.x+RADIUS>max[0]+.001||
                 p.z-RADIUS<min[2]-.001||p.z+RADIUS>max[2]+.001;
         }).length;
@@ -1093,7 +1101,7 @@ if(!manualPhysics)requestAnimationFrame(function draw(now){
         const p=body.translation(),rotation=body.rotation();
         robot.wrapper.position.set(p.x,p.y,p.z);
         robot.wrapper.quaternion.set(rotation.x,rotation.y,rotation.z,rotation.w);
-        robot.apply({deploy,secondaryDeploy,hopper:extend,aim,aims:activeModel.channels.map(channel=>channel.yaw),spin,clock:clocks});
+        robot.apply({deploy,secondaryDeploy,hopper:extend,netFlex:activeModel.bin.flex,aim,aims:activeModel.channels.map(channel=>channel.yaw),spin,clock:clocks});
         focus.lerp(vec(p.x,.30,p.z),1-Math.exp(-6.5*dt));
         const desired=focus.clone().add(cameraOffsets[driveView]);
         camera.position.lerp(desired,1-Math.exp(-5*dt));
