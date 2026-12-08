@@ -1,6 +1,7 @@
 import * as T from 'three';
 import {GLTFLoader} from './GLTFLoader.js';
 import {MeshoptDecoder} from './meshopt_decoder.module.js';
+import {hopperNetRails} from './fuel-flow.js?v=9';
 
 const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
 const sanitize = T.PropertyBinding.sanitizeNodeName;
@@ -62,19 +63,8 @@ function remove620LooseFasteners(wrapper) {
     return removed;
 }
 
-// Measured attachment rails in chassis coordinates, before and after deployment.
-const netRails={
-    '581':  [.320,.578,.338,.539,.643,.527,.339],
-    '1114': [-.027,.691,.155,.752,.449,.692,.370],
-    '1678': [.227,.552,.235,.581,.538,.699,.335],
-    '1690': [.297,.554,.309,.545,.621,.480,.352],
-    '1706': [-.009,.521,.321,.504,.625,.492,.371],
-    '6328': [.015,.557,.352,.509,.660,.509,.333],
-    '7769': [-.020,.554,.322,.521,.624,.492,.349],
-    '9072': [.103,.462,.249,.639,.546,.519,.366]
-};
 function buildHopperNet(wrapper,id){
-    const anchors=netRails[id];
+    const anchors=hopperNetRails[id];
     if(!anchors)return null;
     wrapper.traverse(mesh=>{
         if(!mesh.isMesh)return;

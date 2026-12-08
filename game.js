@@ -1,4 +1,4 @@
-import {FUEL_DIAMETER,hopperBounds,hopperHeights,packingCells,intakePath,createHopperWorld} from './fuel-flow.js?v=8';
+import {FUEL_DIAMETER,hopperBounds,hopperHeights,packingCells,intakePath,createHopperWorld} from './fuel-flow.js?v=9';
 import {hubEntry,hubChute,HUB_LIP,hubTarget} from './hub.js?v=3';
 import {FIELD_FUEL_COUNT,fieldFuel} from './field-fuel.js?v=2';
 import {loadFortField} from './fort-field.js?v=4';
@@ -8,7 +8,7 @@ import {activateSound,initMenu,menuOpen,settings,sound} from './menu.js?v=30';
 import * as T from 'three';
 import R from './rapier.js';
 import {RoomEnvironment} from './RoomEnvironment.js';
-import {loadRobot,disposeRobot,FuelGrid} from './robot.js?v=20';
+import {loadRobot,disposeRobot,FuelGrid} from './robot.js?v=21';
 import {STEP,RADIUS,DRIVE_SPEED,clamp,wrap,stick,wheelForce,shotVelocity} from './physics.js?v=23';
 
 const $=id=>document.getElementById(id);
@@ -441,7 +441,9 @@ function reserveIntake(axis,sign,transfer,ignore){
         heights.sort((a,b)=>Math.abs(a-pile-FUEL_DIAMETER*.85)-Math.abs(b-pile-FUEL_DIAMETER*.85));
     }
     const measuredUpperPath=nearby.length>0&&Boolean(activeModel.bin.cad);
-    const landingOffsets=measuredUpperPath?[0,-.048,.055,-.092]:[0];
+    const straightTransfer=activeModel.row.id==='6328'||activeModel.row.id==='1706';
+    const landingOffsets=nearby.length&&!straightTransfer?
+        (measuredUpperPath?[0,-.048,.055,-.092]:[0,-.024,.024]):[0];
     for(const y of heights){
         entry.y=point.y=y;
         entry[axis]=entryAxis;

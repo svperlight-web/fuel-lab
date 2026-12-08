@@ -28,11 +28,21 @@ const cadHoppers={
     '9072': {front:[.249,.528],floor:[[.207,.320],[.210,.315]],roof:[[.459,.630],[.452,.510]],width:.352}
 };
 const hopperTravel={'1678':.276};
-const netRobots=new Set(['581','1114','1678','1690','1706','6328','7769','9072']);
+// Measured attachment rails in chassis coordinates, before and after deployment.
+export const hopperNetRails={
+    '581':  [.320,.578,.338,.539,.643,.527,.339],
+    '1114': [-.027,.691,.155,.752,.449,.692,.370],
+    '1678': [.227,.552,.235,.581,.538,.699,.335],
+    '1690': [.297,.554,.309,.545,.621,.480,.352],
+    '1706': [-.009,.521,.321,.504,.625,.492,.371],
+    '6328': [.015,.557,.352,.509,.660,.509,.333],
+    '7769': [-.020,.554,.322,.521,.624,.492,.349],
+    '9072': [.103,.462,.249,.639,.546,.519,.366]
+};
 export function hopperBounds(id){
     const [min,max]=hoppers[id];
     const cad=cadHoppers[id];
-    const net=netRobots.has(id);
+    const net=Object.hasOwn(hopperNetRails,id);
     if(!cad)return {min,max:max.slice(),travel:hopperTravel[id]??0,net,flex:0};
     return {min:[min[0],Math.min(...cad.floor.flat()),-cad.width],
         max:[cad.front[0],Math.max(...cad.roof.flat()),cad.width],
