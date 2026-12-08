@@ -1,4 +1,4 @@
-import {FUEL_DIAMETER,hopperBounds,hopperHeights,packingCells,intakePath,createHopperWorld} from './fuel-flow.js?v=6';
+import {FUEL_DIAMETER,hopperBounds,hopperHeights,packingCells,intakePath,createHopperWorld} from './fuel-flow.js?v=7';
 import {hubEntry,hubChute,HUB_LIP,hubTarget} from './hub.js?v=3';
 import {FIELD_FUEL_COUNT,fieldFuel} from './field-fuel.js?v=2';
 import {loadFortField} from './fort-field.js?v=4';
@@ -435,6 +435,9 @@ function reserveIntake(axis,sign,transfer,ignore){
         Math.abs(local[axis]-entryAxis)<FUEL_DIAMETER*1.6);
     if(nearby.length&&activeModel.row.id!=='6328'){
         const pile=Math.max(...nearby.map(({local})=>local.y));
+        // A shallow gap between the pile and net can fall between the
+        // regular search heights. Check the actual support height too.
+        heights.unshift(clamp(pile+FUEL_DIAMETER*.82,bottom,top));
         heights.sort((a,b)=>Math.abs(a-pile-FUEL_DIAMETER*.85)-Math.abs(b-pile-FUEL_DIAMETER*.85));
     }
     for(const y of heights){
@@ -447,12 +450,18 @@ function reserveIntake(axis,sign,transfer,ignore){
             // opening from a blocked lane or against the far wall.
             for(let row=rows;row>=0;row--){
                 point[axis]=clamp(entryAxis-sign*reach*row/rows,min[i]+inset,max[i]-inset);
+                let elevated=false;
                 if(axis==='x'){
                     const [lo,hi]=hopperHeights(activeModel.bin,point.x,RADIUS+.007);
                     if(point.y<lo||point.y>hi)continue;
+                    elevated=nearby.length>0&&point.y>lo+FUEL_DIAMETER*.62;
                 }
                 for(const destination of [side,...orderedLanes]){
                     point[across]=destination;
+                    // Drop upper-layer fuel onto the pile rather than into
+                    // an empty column where it will settle back to the floor.
+                    if(elevated&&!stored.some(({local})=>local.y<y-RADIUS&&
+                        local.distanceToSquared(point)<(FUEL_DIAMETER+.044)**2))continue;
                     if(free(entry,point))return {point:point.clone(),entrance:entry.clone()};
                 }
             }
@@ -547,7 +556,11 @@ function advanceIntake(pickup,dt){
     // Keep roller contact while climbing into an upper pocket. Once past
     // the lip and climb, the ball settles under the hopper's rigid bodies.
     const [floor]=hopperHeights(activeModel.bin,points[3].x,RADIUS);
-    const lifting=activeModel.row.id!=='6328'&&points[3].y>floor+RADIUS&&current.distanceToSquared(points[3])>RADIUS**2;
+    const upperPocket=activeModel.row.id!=='6328'&&points[3].y>floor+RADIUS;
+    // The intake carries fuel clear of the supporting layer before releasing
+    // it. The pocket comes from the current ball positions, so its location
+    // changes as the pile rolls and settles.
+    const lifting=upperPocket&&current.distanceToSquared(points[3])>(RADIUS*.36)**2;
     if(pickup.index<points.length&&(!insideHopper(current)||lifting))return false;
     releaseIntoHopper(pickup,pickup.handoffVelocity);
     return true;
