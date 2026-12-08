@@ -67,11 +67,23 @@ export async function loadFortField(renderer){
                 .add(vertex.fromBufferAttribute(positions,b))
                 .add(vertex.fromBufferAttribute(positions,c))
                 .multiplyScalar(1/3).applyMatrix4(mesh.matrixWorld);
+            const hubOffset=Math.abs(center.x)-3.645;
+            const innerGlass=mat.name==='mat_10'&&Math.abs(Math.abs(hubOffset)-.591)<.00035&&
+                Math.abs(center.z)<.60&&center.y<1.15;
+            if(innerGlass){
+                panelA.fromBufferAttribute(positions,a).applyMatrix4(mesh.matrixWorld);
+                panelB.fromBufferAttribute(positions,b).applyMatrix4(mesh.matrixWorld);
+                panelC.fromBufferAttribute(positions,c).applyMatrix4(mesh.matrixWorld);
+                if(Math.max(Math.abs(panelB.x-panelA.x),Math.abs(panelC.x-panelA.x))<.0001){
+                    removedFaces++;
+                    continue;
+                }
+            }
             // The CAD outer hub wall and the glazing share a plane but use
             // different triangulations. Keep the outward face of the wall.
             if((mat.name==='mat_6'||mat.name==='mat_24')&&
                 Math.abs(Math.abs(center.z)-.59675)<.00035&&
-                Math.abs(Math.abs(center.x)-3.645)<.60&&center.y<1.15){
+                Math.abs(hubOffset)<.60&&center.y<1.15){
                 panelA.fromBufferAttribute(positions,a).applyMatrix4(mesh.matrixWorld);
                 panelB.fromBufferAttribute(positions,b).applyMatrix4(mesh.matrixWorld);
                 panelC.fromBufferAttribute(positions,c).applyMatrix4(mesh.matrixWorld);
