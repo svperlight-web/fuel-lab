@@ -2,6 +2,14 @@ import * as T from 'three';
 import {GLTFLoader} from './GLTFLoader.js';
 import {MeshoptDecoder} from './meshopt_decoder.module.js';
 
+// The field uses quantized vertices. Key faces on the same sub-millimeter grid
+// so duplicated CAD surfaces can share one triangle even across primitives.
+function faceKey(a,b,c){
+    if(b<a&&b<=c)[a,b,c]=[b,c,a];
+    else if(c<a&&c<b)[a,b,c]=[c,a,b];
+    return a+':'+b+':'+c;
+}
+
 export async function loadFortField(renderer){
     const loader=new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
     const local=new URL('./fort-field.glb',import.meta.url);
@@ -30,10 +38,13 @@ export async function loadFortField(renderer){
     }
     const meshes=[];
     scene.traverse(mesh=>{if(mesh.isMesh)meshes.push(mesh);});
-    const center=new T.Vector3(),vertex=new T.Vector3();
+    meshes.sort((a,b)=>Number(a.material.transparent)-Number(b.material.transparent));
+    const faces=new Set(),center=new T.Vector3(),vertex=new T.Vector3();
+    const panelA=new T.Vector3(),panelB=new T.Vector3(),panelC=new T.Vector3();
+    let removedFaces=0;
     for(const mesh of meshes){
         const mat=mesh.material;
-        if(mat.name==='mat_4'){mesh.visible=false;continue;}
+        if(mat.name==='mat_4'||mat.name==='mat_7'){mesh.visible=false;continue;}
         if(mat.color.r>.98&&mat.color.g<.01&&mat.color.b<.01)mat.color.setHex(0x2867c7);
         else if(mat.color.b>.98&&mat.color.r<.01&&mat.color.g<.01)mat.color.setHex(0xd83d4b);
         mat.metalness=Math.min(.24,mat.metalness);
@@ -42,6 +53,13 @@ export async function loadFortField(renderer){
 
         const {geometry}=mesh,index=geometry.index,positions=geometry.attributes.position;
         if(!index)continue;
+        const vertexKeys=new Float64Array(positions.count);
+        for(let i=0;i<positions.count;i++){
+            vertex.fromBufferAttribute(positions,i).applyMatrix4(mesh.matrixWorld);
+            const x=Math.round(vertex.x*2500)+32768,y=Math.round(vertex.y*2500)+32768,
+                z=Math.round(vertex.z*2500)+32768;
+            vertexKeys[i]=(x*65536+y)*65536+z;
+        }
         const lists=Array.from({length:blockers.length+1},()=>[]);
         for(let i=0;i<index.count;i+=3){
             const a=index.getX(i),b=index.getX(i+1),c=index.getX(i+2);
@@ -49,6 +67,25 @@ export async function loadFortField(renderer){
                 .add(vertex.fromBufferAttribute(positions,b))
                 .add(vertex.fromBufferAttribute(positions,c))
                 .multiplyScalar(1/3).applyMatrix4(mesh.matrixWorld);
+            // The CAD outer hub wall and the glazing share a plane but use
+            // different triangulations. Keep the outward face of the wall.
+            if((mat.name==='mat_6'||mat.name==='mat_24')&&
+                Math.abs(Math.abs(center.z)-.59675)<.00035&&
+                Math.abs(Math.abs(center.x)-3.645)<.60&&center.y<1.15){
+                panelA.fromBufferAttribute(positions,a).applyMatrix4(mesh.matrixWorld);
+                panelB.fromBufferAttribute(positions,b).applyMatrix4(mesh.matrixWorld);
+                panelC.fromBufferAttribute(positions,c).applyMatrix4(mesh.matrixWorld);
+                if(Math.max(Math.abs(panelB.z-panelA.z),Math.abs(panelC.z-panelA.z))<.0001&&
+                    (mat.name==='mat_24'||panelB.sub(panelA).cross(panelC.sub(panelA)).z*center.z<0)){
+                    removedFaces++;
+                    continue;
+                }
+            }
+            const key=faceKey(vertexKeys[a],vertexKeys[b],vertexKeys[c]);
+            if(faces.has(key)){removedFaces++;continue;}
+            faces.add(key);
+            if(mat.side===T.DoubleSide)
+                faces.add(faceKey(vertexKeys[a],vertexKeys[c],vertexKeys[b]));
             const zone=blockers.findIndex(region=>region.bounds.containsPoint(center));
             lists[zone+1].push(a,b,c);
         }
@@ -65,6 +102,7 @@ export async function loadFortField(renderer){
         }
         geometry.setIndex(lists[0]);
     }
+    scene.userData.removedFaces=removedFaces;
 
     const tiles=document.createElement('canvas');
     tiles.width=tiles.height=128;
@@ -88,7 +126,9 @@ export async function loadFortField(renderer){
     const floor=new T.Mesh(new T.PlaneGeometry(16.54,8.07),new T.MeshStandardMaterial({map,roughness:.97}));
     floor.name='Checkered carpet';
     floor.rotation.x=-Math.PI/2;
-    floor.position.y=.0005;
+    // The floor collider stays at zero. A 2 mm render separation leaves the
+    // thin field tape and foot plates over the carpet without depth ties.
+    floor.position.y=-.002;
     floor.receiveShadow=true;
     scene.add(floor);
 

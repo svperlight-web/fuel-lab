@@ -1,9 +1,9 @@
 import {FUEL_DIAMETER,hopperBounds,packingCells,intakePath,stepHopper} from './fuel-flow.js?v=2';
 import {hubEntry,hubChute,HUB_LIP,hubTarget} from './hub.js?v=3';
 import {FIELD_FUEL_COUNT,fieldFuel} from './field-fuel.js?v=2';
-import {loadFortField} from './fort-field.js?v=1';
+import {loadFortField} from './fort-field.js?v=2';
 import {fuelChannel,shooterProfile} from './shooters.js?v=14';
-import {buildArena,HUB_X,TRENCH_CLEARANCE} from './arena.js?v=26';
+import {buildArena,HUB_X,TRENCH_CLEARANCE} from './arena.js?v=27';
 import {activateSound,initMenu,menuOpen,settings,sound} from './menu.js?v=29';
 import * as T from 'three';
 import R from './rapier.js';
@@ -251,7 +251,9 @@ function setup(row){
         return {points,pivot:shooter.type.includes('turret')?
             (robot.row.id===row.id?robot.turretPivots[lane]:null)??points[2]:null,forward:vec(...shooter.forward),yaw:0};
     });
-    activeModel={row,halfX,halfZ,shooter,channels,continuousHopper:row.id!=='1678'};
+    const laneOrder=channels.length===3&&channels.every(channel=>!channel.pivot)?[0,2,1]:
+        channels.map((_,i)=>i);
+    activeModel={row,halfX,halfZ,shooter,channels,laneOrder,continuousHopper:row.id!=='1678'};
     const height=clamp(hi[2],.37,.89);
     activeModel.clearance=height;
     if(mode==='field'){
@@ -541,10 +543,15 @@ function feed(dt,cmd){
 
     const shooter=activeModel.shooter;
     const laneCount=activeModel.channels.length;
-    let lane=nextLane%laneCount;
-    for(let i=0;i<laneCount&&arrows.some(arrow=>arrow.lane===lane);i++)lane=(lane+1)%laneCount;
+    const {laneOrder}=activeModel;
+    let cursor=nextLane%laneCount;
+    let lane=laneOrder[cursor];
+    for(let i=0;i<laneCount&&arrows.some(arrow=>arrow.lane===lane);i++){
+        cursor=(cursor+1)%laneCount;
+        lane=laneOrder[cursor];
+    }
     if(canRelease&&spin>.84&&(!captured.length||captured[0].waiting)&&stored.length&&lastFire<=0&&
-        arrows.every(a=>a.lane!==lane&&
+        (turreted||arrows.length<2)&&arrows.every(a=>a.lane!==lane&&
             a.index>=(turreted?3:activeModel.channels[a.lane].points.length-1))){
         const channel=activeModel.channels[lane];
         const inlet=channel.points[0];
@@ -560,7 +567,7 @@ function feed(dt,cmd){
         if(ball){
             const entry=vec(edge,ball.local.y,ball.local.z);
             lastFire=1/shooter.bps;
-            nextLane=lane+1;
+            nextLane=cursor+1;
             stored.splice(stored.indexOf(ball),1);
             ball.state='feeding';
             arrows.push({ball,index:0,lane,entry,yaw:channel.yaw});
@@ -568,6 +575,7 @@ function feed(dt,cmd){
     }
     if(verify)peakParallel=Math.max(peakParallel,arrows.length);
     const currentHood=hoodRotation?robot.hoodRotation(spin):null;
+    const ready=[];
     for(let i=0;i<arrows.length;i++){
         const a=arrows[i],ball=a.ball;
         const channel=activeModel.channels[a.lane];
@@ -584,6 +592,7 @@ function feed(dt,cmd){
         // The whole segment moves with the turret and hood between ticks.
         if(a.index===points.length-1)setBoreProgress(a,throat,opening,0);
         if(!canRelease||spin<.72){
+            a.readySince=null;
             if(a.index===points.length-1)setBoreProgress(a,throat,opening,-dt*2.1);
             continue;
         }
@@ -598,7 +607,7 @@ function feed(dt,cmd){
             }
             if(!atThroat)continue;
         }
-        if(elapsed+STEP*.001<nextRelease)continue;
+        if(turreted&&elapsed+STEP*.001<nextRelease)continue;
         const muzzle=globalPoint(points.at(-1));
         const pass=cmd.pass&&!cmd.shoot;
         const direction=forward.clone();
@@ -620,6 +629,7 @@ function feed(dt,cmd){
         const intercept=hubDelta.clone().addScaledVector(motion,-shooter.flight);
         intercept.y=0;
         if(hubShot&&direction.dot(intercept.clone().normalize())<Math.cos(pivot?.10:.075)){
+            a.readySince=null;
             setBoreProgress(a,throat,opening,-dt*2.1);
             continue;
         }
@@ -637,24 +647,48 @@ function feed(dt,cmd){
             seed:Math.imul(Number(activeModel.row.id),1597334677)^Math.imul(shots+1,3812015801),
             flight:shooter.flight
         });
-        ball.lastLane=a.lane;
-        if(verify){
-            const error=ball.local.distanceTo(points.at(-1));
-            const relative=vec(v.x,v.y,v.z).sub(motion);relative.y=0;
-            testExits.push({lane:a.lane,error,forward:direction.dot(relative.normalize()),time:elapsed});
-            lastLaunch={lane:a.lane,position:muzzle.toArray(),direction:direction.toArray(),pass,velocity:v};
+        if(turreted){
+            ejectFuel(a,muzzle,direction,motion,v,pass);
+            nextRelease=elapsed+1/shooter.bps;
+            arrows.splice(i--,1);
+        }else{
+            a.readySince??=elapsed;
+            ready.push({guide:a,muzzle,direction,motion,v,pass});
         }
-        ball.body.setBodyType(R.RigidBodyType.Dynamic,true);
-        ball.body.setTranslation(muzzle,true);
-        ball.local=null;
-        nextRelease=elapsed+1/shooter.bps;
-        ball.body.setLinvel(v,true);
-        ball.body.setAngvel({x:-v.z*11,y:.6,z:v.x*11},true);
-        ball.collider.setCollisionGroups(EXIT_FUEL);
-        ball.clearance=.07;
-        ball.state='flying';shots++;sound('shot');
-        arrows.splice(i--,1);
     }
+    if(turreted||!ready.length||elapsed+STEP*.001<nextRelease)return;
+    const first=ready[0];
+    const second=ready.find(shot=>shot!==first&&
+        shot.muzzle.distanceToSquared(first.muzzle)>=(FUEL_DIAMETER+.004)**2);
+    const outer=first.guide.lane===0||first.guide.lane===laneCount-1;
+    // A center lane cannot fire abreast of a neighboring lane when their
+    // openings are less than one ball diameter apart. Pair the outside lanes.
+    if(!second&&outer&&(stored.length||arrows.length>1)&&elapsed-first.guide.readySince<.34)return;
+    const pair=second?[first,second]:[first];
+    for(const shot of pair){
+        const {guide,muzzle,direction,motion,v,pass}=shot;
+        ejectFuel(guide,muzzle,direction,motion,v,pass);
+        arrows.splice(arrows.indexOf(guide),1);
+    }
+    nextRelease=elapsed+pair.length/shooter.bps;
+}
+function ejectFuel(guide,muzzle,direction,motion,v,pass){
+    const {ball,lane}=guide;
+    ball.lastLane=lane;
+    if(verify){
+        const relative=vec(v.x,v.y,v.z).sub(motion);relative.y=0;
+        testExits.push({lane,error:localPoint(muzzle).distanceTo(ball.local),
+            forward:direction.dot(relative.normalize()),time:elapsed,muzzle:muzzle.toArray()});
+        lastLaunch={lane,position:muzzle.toArray(),direction:direction.toArray(),pass,velocity:v};
+    }
+    ball.body.setBodyType(R.RigidBodyType.Dynamic,true);
+    ball.body.setTranslation(muzzle,true);
+    ball.local=null;
+    ball.body.setLinvel(v,true);
+    ball.body.setAngvel({x:-v.z*11,y:.6,z:v.x*11},true);
+    ball.collider.setCollisionGroups(EXIT_FUEL);
+    ball.clearance=.07;
+    ball.state='flying';shots++;sound('shot');
 }
 function setBoreProgress(guide,throat,opening,distance){
     const length=throat.distanceTo(opening);

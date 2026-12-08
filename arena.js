@@ -3,7 +3,11 @@ import * as T from 'three';
 import {HUB_X} from './hub.js?v=2';
 export {HUB_X};
 export const FIELD_CONTACT=0x0040ffff;
-export const TRENCH_CLEARANCE=.5651;
+export const TRENCH_CLEARANCE=.5652;
+const TRENCH_BEAMS=[
+    {start:-4.2545,end:-2.4559,width:.1524},
+    {start:2.9404,end:4.114,width:.1016}
+];
 
 export function buildArena(R, world, carpet) {
     const group=new T.Group();
@@ -24,15 +28,19 @@ export function buildArena(R, world, carpet) {
             .setTranslation(x,y,z).setCollisionGroups(FIELD_CONTACT).setFriction(.68).setRestitution(.23)));
     }
     function bump(x,z,mat){
+        // Match the visible ramp deck, including the low lip at each approach.
         const vertices=new Float32Array([
-            -.564,0,-.927, 0,.1654,-.927, .564,0,-.927,
-            -.564,0,.927, 0,.1654,.927, .564,0,.927
+            -.564,0,-.9281, -.564,.0155,-.9281, 0,.1664,-.9281, .564,.0155,-.9281, .564,0,-.9281,
+            -.564,0,.9281, -.564,.0155,.9281, 0,.1664,.9281, .564,.0155,.9281, .564,0,.9281
         ]);
         const collider=R.ColliderDesc.convexHull(vertices).setTranslation(x,0,z).setCollisionGroups(FIELD_CONTACT).setFriction(.72);
         colliders.push(world.createCollider(collider));
         const geo=new T.BufferGeometry();
         geo.setAttribute('position',new T.BufferAttribute(vertices,3));
-        geo.setIndex([0,3,4,0,4,1,1,4,5,1,5,2,0,1,2,3,5,4,0,2,5,0,5,3]);
+        geo.setIndex([
+            0,5,6,0,6,1,1,6,7,1,7,2,2,7,8,2,8,3,3,8,9,3,9,4,
+            0,1,2,0,2,3,0,3,4,5,7,6,5,8,7,5,9,8,0,4,9,0,9,5
+        ]);
         geo.computeVertexNormals();
         const mesh=new T.Mesh(geo,mat);mesh.receiveShadow=true;mesh.position.set(x,0,z);group.add(mesh);
     }
@@ -89,21 +97,24 @@ export function buildArena(R, world, carpet) {
         }
         colliders.push(world.createCollider(R.ColliderDesc.trimesh(
             new Float32Array(ring),new Uint32Array(indices)).setCollisionGroups(FIELD_CONTACT).setRestitution(.24)));
+        // The supplied field has different spans on the two sidelines.
+        for(const {start,end,width} of TRENCH_BEAMS)
+            box(x,(.6668+TRENCH_CLEARANCE)/2,(start+end)/2,
+                width,.6668-TRENCH_CLEARANCE,end-start,mat);
+        // The rendered bridge has an oversized tapered shoulder on the
+        // positive-Z end and a standing column at each inner approach.
+        const shoulder=[];
+        for(const y of [TRENCH_CLEARANCE,.6668]){
+            for(const [w,z] of [[.178,2.49],[.178,2.858],[.0508,2.9404]])
+                shoulder.push(x-w,y,z,x+w,y,z);
+        }
+        colliders.push(world.createCollider(R.ColliderDesc.convexHull(new Float32Array(shoulder))
+            .setCollisionGroups(FIELD_CONTACT).setFriction(.68)));
         for(const side of [-1,1]){
-            bump(x,side*1.522,mat);
-            const trenchEnd=317.69*.0254/2+.03;
-            const trenchStart=2.51;
-            box(x,(.667+TRENCH_CLEARANCE)/2,side*(trenchEnd+trenchStart)/2,
-                .132,.667-TRENCH_CLEARANCE,trenchEnd-trenchStart,mat);
-            // Match the restored Workshop's pedestal, end shoe and tag plate.
-            box(x,.2535,side*2.6035,1.1684,.5006,.3048,steel);
-            box(x,.556,side*2.60,.29,.221,.31,mat);
-            box(x,.707,side*2.60,.22,.083,.245,steel);
-            box(x,.643,side*2.68,.274,.14,.29,mat);
-            box(x,.555,side*(trenchEnd-.015),.205,.13,.095,steel);
-            box(x,.765,side*3.33,.060,.204,.206,steel);
-            box(x,.664,side*3.35,1.19,.021,1.37,frame,false);
-            box(x,.678,side*3.35,1.19,.007,.052,mat,false);
+            bump(x,side*1.5219,mat);
+            box(x,.374,side*2.597,.1524,.736,.267,steel);
+            box(x,.325,side*2.597,.754,.044,.275,mat);
+            box(x,.038,side*2.685,.586,.076,.054,steel);
             box(sign*7.209,.917,-sign*.289+side*.427,.09,1.83,.043,mat);
             for(const y of [.69,1.18,1.69])box(sign*7.21,y,-sign*.289,.10,.042,.91,mat);
         }
