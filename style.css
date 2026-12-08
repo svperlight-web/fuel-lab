@@ -8,10 +8,10 @@ aside label,aside select{grid-column:1/-1}
 button,select{color:#eff8ff;background:#23364a;border:1px solid #506780;border-radius:6px;font:600 13px system-ui;padding:7px 9px}
 button:hover,select:hover{background:#304963}button:focus-visible,select:focus-visible{outline:2px solid var(--accent)}
 #status{left:50%;bottom:86px;transform:translateX(-50%);padding:10px 15px;max-width:90vw;text-align:center;font-size:13px}#status:empty{display:none}
-footer{bottom:16px;left:50%;transform:translateX(-50%);width:min(1000px,calc(100vw - 32px));display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 16px}
-footer>div:not(.inputs){display:grid;gap:4px;white-space:nowrap}footer b{color:var(--accent);font-variant-numeric:tabular-nums}
-.inputs{display:flex;gap:9px;font-size:12px;flex-wrap:wrap}.inputs span{white-space:nowrap}kbd{padding:3px 5px;border-radius:4px;background:#273b4f;color:#d7e8f4;font-size:11px}
-@media(max-width:760px){header{left:auto;right:8px;transform:none;min-width:0;gap:14px;top:8px}header div:first-child{display:none}aside{top:8px;left:8px}footer{padding:8px;flex-wrap:wrap}.drive{display:none}#status{bottom:115px}}
+footer{bottom:16px;left:50%;transform:translateX(-50%);width:min(320px,calc(100vw - 32px));display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 16px}
+footer>div{display:grid;gap:4px;white-space:nowrap}footer b{color:var(--accent);font-variant-numeric:tabular-nums}
+kbd{padding:3px 5px;border-radius:4px;background:#273b4f;color:#d7e8f4;font-size:11px}
+@media(max-width:760px){header{left:auto;right:8px;transform:none;min-width:0;gap:14px;top:8px}header div:first-child{display:none}aside{top:8px;left:8px}footer{padding:8px;flex-wrap:wrap}#status{bottom:115px}}
 
 #main-menu{padding:1.45rem;color:#ecf6fa;background:#132432;border:1px solid #3a6373;border-radius:18px;width:min(695px,calc(100vw - 2rem));max-height:calc(100dvh - 2rem);box-shadow:0 24px 100px #070e16bd}
 #main-menu::backdrop{background:#071822ae;backdrop-filter:blur(5px)}
@@ -44,7 +44,7 @@ body>header{left:auto;right:16px;transform:none;min-width:0;text-align:left}
  #touch-pad div{display:grid;grid-template-columns:repeat(3, minmax(44px,auto));gap:3px;pointer-events:auto}
  #touch-pad div:last-child{grid-template-columns:repeat(2,minmax(46px,auto))}
  #touch-pad button{padding:3px;min-height:44px;touch-action:none;user-select:none}
- footer{bottom:106px}footer .inputs{display:none}
+ footer{bottom:106px}
 }
 
 /* Competition menu */

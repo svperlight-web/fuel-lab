@@ -10,6 +10,15 @@ function faceKey(a,b,c){
     return a+':'+b+':'+c;
 }
 
+// The CAD export includes trim, AprilTag plates and glazing on coincident
+// surfaces. Give the hub parts a fixed depth order for every camera angle.
+const hubDepth={
+    mat_1:2,mat_3:2,mat_6:0,mat_8:1,mat_10:7,
+    mat_11:6,mat_12:5,mat_13:6,mat_14:3,mat_15:2,mat_16:4,mat_17:3,
+    mat_18:4,mat_19:4,mat_20:4,mat_21:4,mat_22:5,mat_23:4,
+    mat_24:7,mat_25:5,mat_26:6,mat_27:4
+};
+
 export async function loadFortField(renderer){
     const loader=new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
     const local=new URL('./fort-field.glb',import.meta.url);
@@ -61,6 +70,7 @@ export async function loadFortField(renderer){
             vertexKeys[i]=(x*65536+y)*65536+z;
         }
         const lists=Array.from({length:blockers.length+1},()=>[]);
+        const hubFaces=[];
         for(let i=0;i<index.count;i+=3){
             const a=index.getX(i),b=index.getX(i+1),c=index.getX(i+2);
             center.fromBufferAttribute(positions,a)
@@ -68,13 +78,17 @@ export async function loadFortField(renderer){
                 .add(vertex.fromBufferAttribute(positions,c))
                 .multiplyScalar(1/3).applyMatrix4(mesh.matrixWorld);
             const hubOffset=Math.abs(center.x)-3.645;
-            const innerGlass=mat.name==='mat_10'&&Math.abs(Math.abs(hubOffset)-.591)<.00035&&
-                Math.abs(center.z)<.60&&center.y<1.15;
-            if(innerGlass){
+            const insideX=Math.abs(Math.abs(hubOffset)-.591)<.00035&&Math.abs(center.z)<.60;
+            const insideZ=Math.abs(Math.abs(center.z)-.5909)<.00035&&Math.abs(hubOffset)<.60;
+            const innerGlass=mat.name==='mat_10'&&insideX||mat.name==='mat_24'&&insideZ;
+            const reverseTrim=mat.name==='mat_17'&&insideX&&center.y>.90;
+            if((innerGlass||reverseTrim)&&center.y<1.15){
                 panelA.fromBufferAttribute(positions,a).applyMatrix4(mesh.matrixWorld);
                 panelB.fromBufferAttribute(positions,b).applyMatrix4(mesh.matrixWorld);
                 panelC.fromBufferAttribute(positions,c).applyMatrix4(mesh.matrixWorld);
-                if(Math.max(Math.abs(panelB.x-panelA.x),Math.abs(panelC.x-panelA.x))<.0001){
+                const axis=insideX?'x':'z';
+                const flat=Math.max(Math.abs(panelB[axis]-panelA[axis]),Math.abs(panelC[axis]-panelA[axis]))<.0001;
+                if(flat&&(innerGlass||panelB.sub(panelA).cross(panelC.sub(panelA)).x*hubOffset*center.x<0)){
                     removedFaces++;
                     continue;
                 }
@@ -98,8 +112,25 @@ export async function loadFortField(renderer){
             faces.add(key);
             if(mat.side===T.DoubleSide)
                 faces.add(faceKey(vertexKeys[a],vertexKeys[c],vertexKeys[b]));
+            if(Math.abs(hubOffset)<.76&&Math.abs(center.z)<.78&&center.y>.025&&center.y<2.25){
+                hubFaces.push(a,b,c);
+                continue;
+            }
             const zone=blockers.findIndex(region=>region.bounds.containsPoint(center));
             lists[zone+1].push(a,b,c);
+        }
+        if(hubFaces.length){
+            const hubGeometry=new T.BufferGeometry();
+            for(const [name,attribute] of Object.entries(geometry.attributes))hubGeometry.setAttribute(name,attribute);
+            hubGeometry.setIndex(hubFaces);
+            const finish=mat.clone();
+            finish.flatShading=true;
+            finish.polygonOffset=true;
+            finish.polygonOffsetFactor=0;
+            finish.polygonOffsetUnits=-(hubDepth[mat.name]??0)*38;
+            const hubSurface=new T.Mesh(hubGeometry,finish);
+            hubSurface.name='Hub surface';
+            mesh.add(hubSurface);
         }
         for(let i=1;i<lists.length;i++){
             if(!lists[i].length)continue;

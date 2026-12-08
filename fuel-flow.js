@@ -10,19 +10,21 @@ const hoppers={
     '581':  [[-.22,.235,-.315],[.31,.527,.315]],
     '1114': [[-.35,.316,-.348],[.135,.675,.348]],
     '1425': [[-.14,.152,-.32],[.294,.479,.32]],
-    '1678': [[-.135,.224,-.322],[.212,.565,.322]],
+    '1678': [[-.135,.224,-.322],[.212,.548,.322]],
     '1690': [[-.045,.219,-.334],[.288,.532,.334]],
     '1706': [[-.015,.197,-.337],[.306,.505,.337]],
     '4915': [[-.09,.162,-.29],[.30,.46,.29]],
     '5000': [[-.21,.155,-.29],[.22,.436,.29]],
     '6328': [[-.15,.15,-.29],[.29,.468,.29]],
-    '7769': [[-.158,.207,-.318],[.294,.527,.318]],
+    '7769': [[-.158,.207,-.318],[.294,.488,.318]],
     '9072': [[-.02,.176,-.338],[.30,.54,.338]],
 };
 
+// Usable extension measured inside the moving wall and under the deployed net.
+const hopperTravel={'1114':.275,'1678':.276,'7769':.220};
 export function hopperBounds(id){
     const [min,max]=hoppers[id];
-    return {min,max};
+    return {min,max:max.slice(),travel:hopperTravel[id]??0};
 }
 
 // Round fuel packs in staggered rows. Every candidate has wall clearance
@@ -69,7 +71,7 @@ export const intakePath=id=>intakes[id];
 
 // The pile is simulated in hopper coordinates so acceleration and impacts
 // stir the fuel without letting it tunnel through a moving wall.
-export function stepHopper(balls,bin,force,dt){
+export function stepHopper(balls,bin,force,dt,rotation,rollers,time,intakes,feeders){
     if(!balls.length)return;
     const {min,max}=bin;
     const axes=['x','y','z'];
@@ -82,31 +84,57 @@ export function stepHopper(balls,bin,force,dt){
         }
     };
     for(const ball of balls){
-        ball.hopperVelocity.addScaledVector(force,dt).multiplyScalar(Math.exp(-2.4*dt));
-        ball.local.addScaledVector(ball.hopperVelocity,dt);
+        const {local,hopperVelocity}=ball;
+        hopperVelocity.addScaledVector(force,dt);
+        const turn=rotation*dt;
+        hopperVelocity.x+=turn*(2*hopperVelocity.z+local.z);
+        hopperVelocity.z-=turn*(2*hopperVelocity.x+local.x);
+        if(rollers&&local.y<min[1]+RADIUS+.04){
+            const phase=time*19+local.z*10+local.x*7;
+            hopperVelocity.x+=dt*.46*Math.cos(phase);
+            hopperVelocity.z+=dt*.50*Math.sin(phase);
+        }
+        hopperVelocity.multiplyScalar(Math.exp(-1.7*dt));
+        ball.local.addScaledVector(hopperVelocity,dt);
         limit(ball);
     }
-    for(let pass=0;pass<24;pass++){
-        let contact=false;
-        for(let i=0;i<balls.length;i++)for(let j=i+1;j<balls.length;j++){
-            const a=balls[i],b=balls[j];
-            const x=b.local.x-a.local.x,y=b.local.y-a.local.y,z=b.local.z-a.local.z;
-            const squared=x*x+y*y+z*z;
-            const separation=FUEL_DIAMETER+.004;
-            if(squared>=separation*separation)continue;
-            const length=Math.sqrt(squared);
-            const nx=length>1e-6?x/length:1,ny=length>1e-6?y/length:0,nz=length>1e-6?z/length:0;
-            const shift=(separation-length)*.51;
-            a.local.x-=nx*shift;a.local.y-=ny*shift;a.local.z-=nz*shift;
+    const sorted=balls.slice().sort((a,b)=>a.local.x-b.local.x);
+    const neighbors=[];
+    for(let i=0;i<sorted.length;i++){
+        const a=sorted[i];
+        for(let j=i+1;j<sorted.length&&sorted[j].local.x-a.local.x<FUEL_DIAMETER+.09;j++)
+            if(a.local.distanceToSquared(sorted[j].local)<(FUEL_DIAMETER+.09)**2)neighbors.push(a,sorted[j]);
+    }
+    const guides=[...intakes,...feeders].map(guide=>guide.ball);
+    const separation=FUEL_DIAMETER+.003;
+    const separate=(a,b,fixed,impactPass)=>{
+        const x=b.local.x-a.local.x,y=b.local.y-a.local.y,z=b.local.z-a.local.z;
+        const squared=x*x+y*y+z*z;
+        if(squared>=separation*separation)return 0;
+        const length=Math.sqrt(squared);
+        const nx=length>1e-6?x/length:1,ny=length>1e-6?y/length:0,nz=length>1e-6?z/length:0;
+        const penetration=separation-length;
+        const shift=penetration*(fixed?1:.51);
+        a.local.x-=nx*shift;a.local.y-=ny*shift;a.local.z-=nz*shift;
+        if(!fixed){
             b.local.x+=nx*shift;b.local.y+=ny*shift;b.local.z+=nz*shift;
-            if(!pass){
-                const va=a.hopperVelocity,vb=b.hopperVelocity;
-                const impact=Math.min(0,(vb.x-va.x)*nx+(vb.y-va.y)*ny+(vb.z-va.z)*nz)*.58;
-                va.x+=nx*impact;va.y+=ny*impact;va.z+=nz*impact;
-                vb.x-=nx*impact;vb.y-=ny*impact;vb.z-=nz*impact;
-            }
-            limit(a);limit(b);contact=true;
         }
-        if(!contact)break;
+        if(impactPass&&!fixed){
+            const va=a.hopperVelocity,vb=b.hopperVelocity;
+            const impact=Math.min(0,(vb.x-va.x)*nx+(vb.y-va.y)*ny+(vb.z-va.z)*nz)*.62;
+            va.x+=nx*impact;va.y+=ny*impact;va.z+=nz*impact;
+            vb.x-=nx*impact;vb.y-=ny*impact;vb.z-=nz*impact;
+        }
+        limit(a);
+        if(!fixed)limit(b);
+        return penetration;
+    };
+    for(let pass=0;pass<20;pass++){
+        let correction=0;
+        for(const guide of guides)
+            for(const ball of balls)correction=Math.max(correction,separate(ball,guide,true,false));
+        for(let i=0;i<neighbors.length;i+=2)
+            correction=Math.max(correction,separate(neighbors[i],neighbors[i+1],false,pass===0));
+        if(correction<.0007)break;
     }
 }

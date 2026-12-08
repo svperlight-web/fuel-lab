@@ -1,4 +1,3 @@
-import {packingCells} from './fuel-flow.js?v=2';
 // Muzzle coordinates are in robot-local glTF axes. Rates are simulator
 // tuning estimates, except for Asura's team-published 10 BPS.
 const profiles={
@@ -17,7 +16,7 @@ const profiles={
 const exitForward={'1690':[.91,0,.415],'1706':[-.89,0,-.46],'4915':[0,0,-1],'5000':[1,0,0]};
 export function shooterProfile(id){
     const [type,bps,flight,x,y,z,lanes]=profiles[id];
-    return {type,bps,capacity:packingCells(id).length,flight,forward:exitForward[id]??[-1,0,0],bpsSource:id==='9072'?'Team reported':'Sim estimate',
+    return {type,bps,flight,forward:exitForward[id]??[-1,0,0],bpsSource:id==='9072'?'Team reported':'Sim estimate',
         muzzles:lanes.map(offset=>[x,y,z+offset])};
 }
 

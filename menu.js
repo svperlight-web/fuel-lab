@@ -1,5 +1,5 @@
 import {DRIVE_SPEED,DRIVE_ACCELERATION} from './physics.js?v=23';
-import {shooterProfile} from './shooters.js?v=14';
+import {shooterProfile} from './shooters.js?v=15';
 const rows=[
     ['forward','Drive forward','KeyW'],['back','Drive backward','KeyS'],
     ['left','Strafe left','KeyA'],['right','Strafe right','KeyD'],
@@ -17,10 +17,6 @@ const menu=$('main-menu');
 export const menuOpen=()=>menu.open;
 function save(){
     try{localStorage.setItem('rebuilt-settings-v2',JSON.stringify(settings));}catch{}
-    for(const [id] of rows){
-        const display=document.querySelector('[data-binding="'+id+'"]');
-        if(display){const {key,pad}=settings.bindings[id];display.textContent=padNames[pad]+' / '+keyName(key);}
-    }
 }
 const keyName=key=>key==='ShiftLeft'?'Left Shift':key.replace(/^Key/,'');
 const padNames=['A','B','X','Y','LB','RB','LT','RT','View','Menu','LS','RS','↑','↓','←','→'];
@@ -71,7 +67,7 @@ export function initMenu({roster,selected,choose,play}){
         for(const [label,value] of [
             ['Launcher',profile.type],['Exit lanes',profile.muzzles.length],
             ['Fire rate',profile.bps+' balls/s'],['Rate basis',profile.bpsSource],
-            ['Hopper','Up to '+profile.capacity+' balls · sim'],['Drive target',DRIVE_SPEED.toFixed(2)+' m/s'],
+            ['Drive target',DRIVE_SPEED.toFixed(2)+' m/s'],
             ['Acceleration target',DRIVE_ACCELERATION.toFixed(2)+' m/s²']
         ]){
             const dt=document.createElement('dt'),dd=document.createElement('dd');

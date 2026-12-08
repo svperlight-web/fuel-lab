@@ -14,7 +14,7 @@ Run `python3 -m http.server 8770 --bind 127.0.0.1` from this folder and open htt
 
 The menu includes robot selection, an endless sandbox, a REBUILT practice layout, saved button and keyboard mappings, stick deadzone, and audio volume. Intake opens the selected mechanism and holds the open position until stowed.
 
-Floor fuel and launched shots use rigid-body physics. Rollers carry accepted fuel through measured waypoints and drop it into the hopper, where the balls roll under gravity, bump one another, and respond to changes in robot speed. The intake waits when it cannot find a clear opening into the pile. The displayed capacity is an upper bound estimated from the usable volume of the model.
+Floor fuel and launched shots use rigid-body physics. Rollers carry accepted fuel through measured waypoints and drop it into the hopper, where the balls roll under gravity, bump one another, and respond to changes in robot speed. The intake waits when it cannot find a clear opening into the pile. Pickup checks for a ball-sized path into the robot’s measured hopper envelope. The HUD shows the onboard count. The pile stays active during pickup and while driving.
 
 Shooter lanes follow separate paths through the pickup, throat, and outlet. Hold Shoot in field practice to turn a fixed shooter toward the nearest hub. Turrets aim independently while you drive. Funnel and outlet positions, hopper walls, and launcher trajectories use simplified geometry.
 
@@ -26,4 +26,4 @@ Turreted robots hold a world direction while the chassis turns in the sandbox. I
 
 Trenches and individual driver stations fade when they block the view of the robot. The field remains solid during the fade.
 
-The field model and staged fuel come from the FortFRC December 7 package. See FORT-FIELD-SOURCE.txt and LICENSE-fort-field.txt. The checker carpet is rendered separately and the field shares the existing regulation-scale collision volumes. Wide dumpers use two or three feed lanes so one ball can enter its guide while another reaches the outlet.
+The field model and staged fuel come from the FortFRC December 7 package. See FORT-FIELD-SOURCE.txt and LICENSE-fort-field.txt. The checker carpet is rendered separately and the field shares the existing regulation-scale collision volumes. Wide dumpers feed continuously through their measured outlets, with up to four balls in the feed guides at a time.
