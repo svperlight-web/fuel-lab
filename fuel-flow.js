@@ -20,11 +20,34 @@ const hoppers={
     '9072': [[-.02,.176,-.338],[.30,.54,.338]],
 };
 
-// Usable extension measured inside the moving wall and under the deployed net.
-const hopperTravel={'1114':.275,'1678':.276,'7769':.220};
+// Interior stations measured from the animated CAD in chassis coordinates.
+// Each floor/roof pair runs from the feeder side to the moving intake wall.
+const cadHoppers={
+    '1114': {front:[.145,.440],floor:[[.315,.315],[.295,.274]],roof:[[.748,.693],[.706,.693]],width:.355},
+    '7769': {front:[.304,.603],floor:[[.217,.205],[.215,.178]],roof:[[.549,.523],[.549,.490]],width:.330},
+    '9072': {front:[.249,.528],floor:[[.207,.320],[.210,.315]],roof:[[.459,.630],[.452,.510]],width:.352}
+};
+const hopperTravel={'1678':.276};
 export function hopperBounds(id){
     const [min,max]=hoppers[id];
-    return {min,max:max.slice(),travel:hopperTravel[id]??0};
+    const cad=cadHoppers[id];
+    if(!cad)return {min,max:max.slice(),travel:hopperTravel[id]??0};
+    return {min:[min[0],Math.min(...cad.floor.flat()),-cad.width],
+        max:[cad.front[0],Math.max(...cad.roof.flat()),cad.width],
+        travel:cad.front[1]-cad.front[0],cad,extension:0};
+}
+
+function panel(bin,pair){
+    const profiles=bin.cad[pair],t=bin.extension;
+    const start=profiles[0][0]+(profiles[1][0]-profiles[0][0])*t;
+    const end=profiles[0][1]+(profiles[1][1]-profiles[0][1])*t;
+    return {start,end,slope:(end-start)/(bin.max[0]-bin.min[0])};
+}
+export function hopperHeights(bin,x,clearance){
+    if(!bin.cad)return [bin.min[1]+clearance,bin.max[1]-clearance];
+    const floor=panel(bin,'floor'),roof=panel(bin,'roof'),dx=x-bin.min[0];
+    return [floor.start+dx*floor.slope+clearance*Math.hypot(1,floor.slope),
+        roof.start+dx*roof.slope-clearance*Math.hypot(1,roof.slope)];
 }
 
 // Round fuel packs in staggered rows. Every candidate has wall clearance
@@ -81,7 +104,7 @@ export function createHopperWorld(R,bin,dt){
     const [x0,y0,z0]=min,[x1,y1,z1]=max;
     const center={x:(x0+x1)/2,y:(y0+y1)/2,z:(z0+z1)/2};
     const half={x:(x1-x0)/2,y:(y1-y0)/2,z:(z1-z0)/2};
-    const stretch=[];
+    const stretch=[],panels=[];
     let front,previousEdge=x1;
     const axes=['x','y','z'];
     for(const axis of axes){
@@ -92,10 +115,23 @@ export function createHopperWorld(R,bin,dt){
             const wall=world.createCollider(R.ColliderDesc.cuboid(size.x,size.y,size.z)
                 .setTranslation(position.x,position.y,position.z)
                 .setFriction(axis==='y'?.22:.16).setRestitution(.24));
-            if(axis!=='x')stretch.push({wall,size,position});
+            if(axis==='y'&&bin.cad)panels.push({wall,sign});
+            else if(axis!=='x')stretch.push({wall,size,position});
             else if(sign>0)front={wall,position};
         }
     }
+    function placePanels(){
+        for(const {wall,sign} of panels){
+            const {start,end,slope}=panel(bin,sign>0?'roof':'floor');
+            const angle=Math.atan(slope),offset=sign*(thickness-skin);
+            const span=bin.max[0]-min[0];
+            wall.setHalfExtents({x:Math.hypot(span,end-start)*.5+.07,y:thickness,z:half.z+thickness});
+            wall.setTranslation({x:(bin.max[0]+min[0])*.5-Math.sin(angle)*offset,
+                y:(start+end)*.5+Math.cos(angle)*offset,z:center.z});
+            wall.setRotation({x:0,y:0,z:Math.sin(angle/2),w:Math.cos(angle/2)});
+        }
+    }
+    placePanels();
     const guides=new Map();
     const ballCollider=(radius,group,friction)=>R.ColliderDesc.ball(radius)
         .setCollisionGroups(group).setFriction(friction).setRestitution(.29);
@@ -127,6 +163,7 @@ export function createHopperWorld(R,bin,dt){
                     wall.setTranslation({...position,x:position.x+extension*.5});
                 }
                 front.wall.setTranslation({...front.position,x:front.position.x+extension});
+                placePanels();
                 previousEdge=max[0];
             }
             const active=new Set();
@@ -164,7 +201,8 @@ export function createHopperWorld(R,bin,dt){
                 const p=ball.hopperBody.translation(),v=ball.hopperBody.linvel();
                 let outside=false;
                 for(const [i,axis] of axes.entries()){
-                    const low=min[i]+RADIUS+.0005,high=max[i]-RADIUS-.0005;
+                    const [low,high]=axis==='y'?hopperHeights(bin,p.x,RADIUS+.0005):
+                        [min[i]+RADIUS+.0005,max[i]-RADIUS-.0005];
                     if(p[axis]>=low&&p[axis]<=high)continue;
                     p[axis]=Math.min(high,Math.max(low,p[axis]));
                     if(p[axis]===low&&v[axis]<0||p[axis]===high&&v[axis]>0)v[axis]=0;

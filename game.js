@@ -1,4 +1,4 @@
-import {FUEL_DIAMETER,hopperBounds,packingCells,intakePath,createHopperWorld} from './fuel-flow.js?v=4';
+import {FUEL_DIAMETER,hopperBounds,hopperHeights,packingCells,intakePath,createHopperWorld} from './fuel-flow.js?v=5';
 import {hubEntry,hubChute,HUB_LIP,hubTarget} from './hub.js?v=3';
 import {FIELD_FUEL_COUNT,fieldFuel} from './field-fuel.js?v=2';
 import {loadFortField} from './fort-field.js?v=4';
@@ -271,8 +271,8 @@ function setup(row){
     }
     activeModel.route=intakePath(row.id).map(point=>vec(...point));
     if(row.id==='5000')activeModel.rearRoute=activeModel.route.map(point=>vec(point.x,point.y,-point.z));
-    const {min,max,travel}=hopperBounds(row.id);
-    activeModel.bin={min,max};
+    activeModel.bin=hopperBounds(row.id);
+    const {min,max,travel}=activeModel.bin;
     activeModel.hopperWorld=createHopperWorld(R,activeModel.bin,STEP);
     activeModel.hopperTravel=travel;
     activeModel.stowedWall=max[0];
@@ -439,6 +439,10 @@ function reserveIntake(axis,sign,transfer,ignore){
             // opening from a blocked lane or against the far wall.
             for(let row=rows;row>=0;row--){
                 point[axis]=clamp(entryAxis-sign*reach*row/rows,min[i]+inset,max[i]-inset);
+                if(axis==='x'){
+                    const [lo,hi]=hopperHeights(activeModel.bin,point.x,RADIUS+.007);
+                    if(point.y<lo||point.y>hi)continue;
+                }
                 for(const destination of [side,...orderedLanes]){
                     point[across]=destination;
                     if(free(entry,point))return {point:point.clone(),entrance:entry.clone()};
@@ -451,7 +455,9 @@ function reserveIntake(axis,sign,transfer,ignore){
 function insideHopper(point){
     const {min,max}=activeModel.bin;
     const clearance=RADIUS+.005;
-    return [point.x,point.y,point.z].every((value,i)=>value>=min[i]+clearance&&value<=max[i]-clearance);
+    const [lo,hi]=hopperHeights(activeModel.bin,point.x,clearance);
+    return point.y>=lo&&point.y<=hi&&point.x>=min[0]+clearance&&point.x<=max[0]-clearance&&
+        point.z>=min[2]+clearance&&point.z<=max[2]-clearance;
 }
 function releaseIntoHopper(pickup,velocity){
     const {ball,axis,sign}=pickup;
@@ -470,7 +476,8 @@ function releaseIntoHopper(pickup,velocity){
     storeFuel(ball,ball.local,speed,spin);
 }
 function moveHopperWalls(){
-    const extension=activeModel.hopperTravel*Math.max(deploy,extend);
+    activeModel.bin.extension=Math.max(deploy,extend);
+    const extension=activeModel.hopperTravel*activeModel.bin.extension;
     activeModel.bin.max[0]=activeModel.stowedWall+extension;
     if(Math.abs(extension-activeModel.colliderTravel)<.001)return;
     for(const {collider,x,y,z,hx,hy,hz,stretch} of activeModel.hopperWalls){
@@ -974,8 +981,11 @@ if(verify){
     };
     inspection.loadInspection=()=>{
         const {min,max}=activeModel.bin;
-        const outside=stored.filter(({local:p})=>[p.x,p.y,p.z].some((v,i)=>
-            v-RADIUS<min[i]-.001||v+RADIUS>max[i]+.001)).length;
+        const outside=stored.filter(({local:p})=>{
+            const [floor,roof]=hopperHeights(activeModel.bin,p.x,RADIUS-.001);
+            return p.y<floor||p.y>roof||p.x-RADIUS<min[0]-.001||p.x+RADIUS>max[0]+.001||
+                p.z-RADIUS<min[2]-.001||p.z+RADIUS>max[2]+.001;
+        }).length;
         return {bin:activeModel.bin,stored:stored.map(({local:{x,y,z}})=>({x,y,z})),
             transit:[...captured,...arrows].map(({ball})=>ball.local),shots,
             escaped:balls.filter(ball=>ball.accepted&&ball.state==='floor'&&ball.lastLane===undefined).length,outside,
