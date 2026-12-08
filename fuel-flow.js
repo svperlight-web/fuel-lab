@@ -188,7 +188,8 @@ export function createHopperWorld(R,bin,dt){
                 const v=rigid.linvel();
                 // Apparent acceleration in the turning chassis and the drive
                 // from the roller bed only where a ball can touch it.
-                const floorDrive=local.y<min[1]+RADIUS+.018?roller:null;
+                const [floor]=hopperHeights(bin,local.x,RADIUS);
+                const floorDrive=local.y<floor+(bin.cad?.014:.018)?roller:null;
                 const tw=turn*turn;
                 rigid.applyImpulse({
                     x:dt*.215*(-turn*2*v.z+tw*local.x-turnAcceleration*local.z+(floorDrive?.x??0)),

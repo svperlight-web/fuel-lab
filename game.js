@@ -1,4 +1,4 @@
-import {FUEL_DIAMETER,hopperBounds,hopperHeights,packingCells,intakePath,createHopperWorld} from './fuel-flow.js?v=5';
+import {FUEL_DIAMETER,hopperBounds,hopperHeights,packingCells,intakePath,createHopperWorld} from './fuel-flow.js?v=6';
 import {hubEntry,hubChute,HUB_LIP,hubTarget} from './hub.js?v=3';
 import {FIELD_FUEL_COUNT,fieldFuel} from './field-fuel.js?v=2';
 import {loadFortField} from './fort-field.js?v=4';
@@ -429,6 +429,14 @@ function reserveIntake(axis,sign,transfer,ignore){
     const reach=(entryAxis-inner)*sign;
     const rows=Math.max(1,Math.ceil(reach/.048));
     const orderedLanes=lanes.sort((a,b)=>Math.abs(a-near)-Math.abs(b-near));
+    // When the bed is occupied, look for a pocket above the nearby pile
+    // while the intake can still carry the ball over its lip.
+    const nearby=stored.filter(({local})=>Math.abs(local[across]-near)<FUEL_DIAMETER&&
+        Math.abs(local[axis]-entryAxis)<FUEL_DIAMETER*1.6);
+    if(nearby.length&&activeModel.row.id!=='6328'){
+        const pile=Math.max(...nearby.map(({local})=>local.y));
+        heights.sort((a,b)=>Math.abs(a-pile-FUEL_DIAMETER*.85)-Math.abs(b-pile-FUEL_DIAMETER*.85));
+    }
     for(const y of heights){
         entry.y=point.y=y;
         entry[axis]=entryAxis;
@@ -536,9 +544,11 @@ function advanceIntake(pickup,dt){
     pickup.handoffVelocity.copy(probe).sub(current).multiplyScalar(1/dt);
     current.copy(probe);
     if(finished)pickup.index++;
-    // A clear route is required to accept floor fuel. Once the whole sphere
-    // crosses the lip, release it immediately into the moving pile.
-    if(!insideHopper(current)&&pickup.index<points.length)return false;
+    // Keep roller contact while climbing into an upper pocket. Once past
+    // the lip and climb, the ball settles under the hopper's rigid bodies.
+    const [floor]=hopperHeights(activeModel.bin,points[3].x,RADIUS);
+    const lifting=activeModel.row.id!=='6328'&&points[3].y>floor+RADIUS&&current.distanceToSquared(points[3])>RADIUS**2;
+    if(pickup.index<points.length&&(!insideHopper(current)||lifting))return false;
     releaseIntoHopper(pickup,pickup.handoffVelocity);
     return true;
 }
@@ -879,7 +889,9 @@ function tick(cmd){
             const inlet=activeModel.channels[0].points[1];
             roller=vec(Math.sign(inlet.x-(min[0]+max[0])/2)*1.1,0,0);
         }else if(cmd.intake){
-            roller=activeModel.row.id==='5000'?vec(0,0,deploy-secondaryDeploy).multiplyScalar(.6):vec(captured.length?-1.35:-.6,0,0);
+            roller=activeModel.row.id==='5000'?vec(0,0,deploy-secondaryDeploy).multiplyScalar(.6):
+                activeModel.bin.cad?vec(captured.length?-3.6:-2.2,0,.55*Math.sin(elapsed*17)):
+                vec(captured.length?-1.35:-.6,0,0);
         }
         activeModel.hopperWorld.step(stored,force,rotating,turnAcceleration,roller,captured,arrows);
     }
