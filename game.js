@@ -1,4 +1,4 @@
-import {FUEL_DIAMETER,hopperBounds,packingCells,intakePath,stepHopper} from './fuel-flow.js?v=3';
+import {FUEL_DIAMETER,hopperBounds,packingCells,intakePath,createHopperWorld} from './fuel-flow.js?v=4';
 import {hubEntry,hubChute,HUB_LIP,hubTarget} from './hub.js?v=3';
 import {FIELD_FUEL_COUNT,fieldFuel} from './field-fuel.js?v=2';
 import {loadFortField} from './fort-field.js?v=4';
@@ -232,6 +232,7 @@ function setMode(next){
     $('status').textContent=loading?'Loading robot…':'';
 }
 function setup(row){
+    activeModel?.hopperWorld.free();
     if(body)world.removeRigidBody(body);
     const [lo,hi]=row.bounds;
     // Use the chassis footprint. Deployed intake overhang is represented by the intake gate.
@@ -272,12 +273,14 @@ function setup(row){
     if(row.id==='5000')activeModel.rearRoute=activeModel.route.map(point=>vec(point.x,point.y,-point.z));
     const {min,max,travel}=hopperBounds(row.id);
     activeModel.bin={min,max};
+    activeModel.hopperWorld=createHopperWorld(R,activeModel.bin,STEP);
     activeModel.hopperTravel=travel;
     activeModel.stowedWall=max[0];
     activeModel.intakeSamples={};
     if(verify)activeModel.testFuel=packingCells(row.id).map(point=>vec(...point));
 
     activeModel.hopperVelocity=vec();
+    activeModel.hopperYaw=0;
     const fuelWall=(x,y,z,hx,hy,hz,groups=MECHANISM)=>world.createCollider(R.ColliderDesc.cuboid(hx,hy,hz)
         .setTranslation(x,y,z).setCollisionGroups(groups).setDensity(0).setFriction(.42)
         .setRestitution(.06),body);
@@ -356,10 +359,10 @@ function carryFuel(ball,state,local){
     ball.collider.setCollisionGroups(0);
     ball.body.setBodyType(R.RigidBodyType.KinematicPositionBased,true);
 }
-function storeFuel(ball,point,velocity=vec()){
+function storeFuel(ball,point,velocity=vec(),angular=vec()){
     carryFuel(ball,'stored',point);
     ball.accepted=true;
-    ball.hopperVelocity=velocity;
+    activeModel.hopperWorld.add(ball,velocity,angular);
     stored.push(ball);
 }
 function moveThrough(guide,points,dt,speed){
@@ -435,6 +438,26 @@ function reserveIntake(axis,sign,transfer,ignore){
     }
     return null;
 }
+function insideHopper(point){
+    const {min,max}=activeModel.bin;
+    const clearance=RADIUS+.005;
+    return [point.x,point.y,point.z].every((value,i)=>value>=min[i]+clearance&&value<=max[i]-clearance);
+}
+function releaseIntoHopper(pickup,velocity){
+    const {ball,axis,sign}=pickup;
+    const speed=velocity.clone();
+    // The receiving rollers slow the handoff, but retain its lateral motion.
+    speed.multiplyScalar(.36).clampLength(0,1.3);
+    speed[axis]=clamp(-sign*speed[axis],.43,1.05)*-sign;
+    speed.y=clamp(speed.y,-.56,.19);
+    // The roller surface can kick fuel slightly to either side depending on
+    // where it meets the tread. Model that once at contact, then let it roll.
+    const across=axis==='x'?'z':'x';
+    const tread=elapsed*43+pickup.mouth[across]*37;
+    speed[across]+=Math.sin(tread)*.34;
+    const spin=up.clone().cross(speed).multiplyScalar(1/RADIUS);
+    storeFuel(ball,ball.local,speed,spin);
+}
 function moveHopperWalls(){
     const extension=activeModel.hopperTravel*Math.max(deploy,extend);
     activeModel.bin.max[0]=activeModel.stowedWall+extension;
@@ -470,10 +493,8 @@ function advanceIntake(pickup,dt){
         return hasClearance(from,to)&&captured.every(other=>other===pickup||clearsBall(from,to,other.ball.local));
     }
     if(!passable(current,probe)){
-        const {min,max}=activeModel.bin;
-        const inside=[current.x,current.y,current.z].every((v,i)=>v>=min[i]+RADIUS+.005&&v<=max[i]-RADIUS-.005);
-        if(inside&&passable(current,current)){
-            storeFuel(ball,current);
+        if(insideHopper(current)&&passable(current,current)){
+            releaseIntoHopper(pickup,pickup.handoffVelocity);
             return true;
         }
         pickup.blocked=(pickup.blocked??0)+dt;
@@ -493,11 +514,14 @@ function advanceIntake(pickup,dt){
         return false;
     }
     pickup.blocked=0;
-    if(!moveThrough(pickup,points,dt,3.85))return false;
-    const velocity=vec();
-    velocity[axis]=-sign*.63;
-    velocity.y=-.28;
-    storeFuel(ball,ball.local,velocity);
+    const finished=probe.distanceToSquared(target)<1e-9;
+    pickup.handoffVelocity.copy(probe).sub(current).multiplyScalar(1/dt);
+    current.copy(probe);
+    if(finished)pickup.index++;
+    // A clear route is required to accept floor fuel. Once the whole sphere
+    // crosses the lip, release it immediately into the moving pile.
+    if(!insideHopper(current)&&pickup.index<points.length)return false;
+    releaseIntoHopper(pickup,pickup.handoffVelocity);
     return true;
 }
 function intakeFuel(routes){
@@ -536,7 +560,7 @@ function intakeFuel(routes){
             const reservation=reserveIntake(axis,sign,lift);
             if(!reservation)continue;
             carryFuel(ball,'intake',entry);
-            captured.push({ball,index:0,points:[touch,lift,reservation.entrance,reservation.point],axis,sign,mouth:entry});
+            captured.push({ball,index:0,points:[touch,lift,reservation.entrance,reservation.point],axis,sign,mouth:entry,handoffVelocity:vec()});
             sound('pickup');
             if(captured.length>=3)return;
         }
@@ -655,6 +679,7 @@ function feed(dt,cmd){
             lastFire=1/shooter.bps;
             nextLane=cursor+1;
             stored.splice(stored.indexOf(ball),1);
+            activeModel.hopperWorld.remove(ball,stored.length===0);
             ball.state='feeding';
             arrows.push({ball,index:0,lane,entry,yaw:channel.yaw});
         }
@@ -815,15 +840,26 @@ function tick(cmd){
     }
     world.step();
     const v=body.linvel();
+    const rotation=quat(body).invert();
+    const angular=body.angvel();
+    const rotating=vec(angular.x,angular.y,angular.z).applyQuaternion(rotation).y;
     if(stored.length){
         const previous=activeModel.hopperVelocity;
-        const force=vec((previous.x-v.x)*58,-9.81,(previous.z-v.z)*58)
-            .clampLength(0,19).applyQuaternion(quat(body).invert());
-        const rotating=body.angvel().y;
-        const rollers=cmd.intake||cmd.shoot||cmd.pass;
-        stepHopper(stored,activeModel.bin,force,STEP,rotating,rollers,elapsed,captured,arrows);
+        const force=vec((previous.x-v.x)*65,-9.81+clamp((previous.y-v.y)*46,-7,7),(previous.z-v.z)*65)
+            .clampLength(0,22).applyQuaternion(rotation);
+        const turnAcceleration=clamp((rotating-activeModel.hopperYaw)/STEP,-26,26);
+        let roller=null;
+        if(cmd.shoot||cmd.pass){
+            const {min,max}=activeModel.bin;
+            const inlet=activeModel.channels[0].points[1];
+            roller=vec(Math.sign(inlet.x-(min[0]+max[0])/2)*1.1,0,0);
+        }else if(cmd.intake){
+            roller=activeModel.row.id==='5000'?vec(0,0,deploy-secondaryDeploy).multiplyScalar(.6):vec(-.6,0,0);
+        }
+        activeModel.hopperWorld.step(stored,force,rotating,turnAcceleration,roller,captured,arrows);
     }
     activeModel.hopperVelocity.set(v.x,v.y,v.z);
+    activeModel.hopperYaw=rotating;
 
     for(const b of balls){
         if(mode==='field'&&b.preHub&&b.state==='flying'){
@@ -1024,7 +1060,11 @@ if(!manualPhysics)requestAnimationFrame(function draw(now){
         const pos=b.local?b.local.clone().applyQuaternion(robot.wrapper.quaternion).add(robot.wrapper.position):b.staged??b.body.translation();
         const rot=b.local?null:b.body?.rotation();
         inst.position.set(pos.x,pos.y,pos.z);
-        if(rot)inst.quaternion.set(rot.x,rot.y,rot.z,rot.w);else inst.quaternion.identity();
+        if(b.hopperBody){
+            const roll=b.hopperBody.rotation();
+            inst.quaternion.set(roll.x,roll.y,roll.z,roll.w).premultiply(robot.wrapper.quaternion);
+        }else if(rot)inst.quaternion.set(rot.x,rot.y,rot.z,rot.w);
+        else inst.quaternion.identity();
         inst.updateMatrix();
         fuelMesh.setMatrixAt(i,inst.matrix);
     }

@@ -69,72 +69,113 @@ const intakes={
 };
 export const intakePath=id=>intakes[id];
 
-// The pile is simulated in hopper coordinates so acceleration and impacts
-// stir the fuel without letting it tunnel through a moving wall.
-export function stepHopper(balls,bin,force,dt,rotation,rollers,time,intakes,feeders){
-    if(!balls.length)return;
+// A small physics world follows the chassis. This keeps the pile in robot
+// coordinates while its spheres exchange momentum and roll on the panels.
+export function createHopperWorld(R,bin,dt){
+    const world=new R.World({x:0,y:-9.81,z:0});
+    world.timestep=dt;
+    world.numSolverIterations=10;
+    world.integrationParameters.normalizedAllowedLinearError=.0002;
     const {min,max}=bin;
+    const skin=.003,thickness=.06;
+    const [x0,y0,z0]=min,[x1,y1,z1]=max;
+    const center={x:(x0+x1)/2,y:(y0+y1)/2,z:(z0+z1)/2};
+    const half={x:(x1-x0)/2,y:(y1-y0)/2,z:(z1-z0)/2};
+    const stretch=[];
+    let front,previousEdge=x1;
     const axes=['x','y','z'];
-    const limit=ball=>{
-        for(const [i,axis] of axes.entries()){
-            const lo=min[i]+RADIUS+.005,hi=max[i]-RADIUS-.005;
-            const p=ball.local,v=ball.hopperVelocity;
-            if(p[axis]<lo){p[axis]=lo;v[axis]=Math.max(0,-v[axis]*.20);}
-            if(p[axis]>hi){p[axis]=hi;v[axis]=Math.min(0,-v[axis]*.20);}
+    for(const axis of axes){
+        for(const sign of [-1,1]){
+            const size={x:half.x+thickness,y:half.y+thickness,z:half.z+thickness};
+            size[axis]=thickness;
+            const position={...center,[axis]:center[axis]+sign*(half[axis]+thickness-skin)};
+            const wall=world.createCollider(R.ColliderDesc.cuboid(size.x,size.y,size.z)
+                .setTranslation(position.x,position.y,position.z)
+                .setFriction(axis==='y'?.22:.16).setRestitution(.24));
+            if(axis!=='x')stretch.push({wall,size,position});
+            else if(sign>0)front={wall,position};
+        }
+    }
+    const guides=new Map();
+    const ballCollider=(radius,group,friction)=>R.ColliderDesc.ball(radius)
+        .setCollisionGroups(group).setFriction(friction).setRestitution(.29);
+    return {
+        add(ball,velocity,angular){
+            const {x,y,z}=ball.local;
+            const rigid=world.createRigidBody(R.RigidBodyDesc.dynamic().setTranslation(x,y,z)
+                .setLinvel(velocity.x,velocity.y,velocity.z).setAngvel(angular)
+                .setCanSleep(false).setCcdEnabled(true).setLinearDamping(.44).setAngularDamping(.38));
+            world.createCollider(ballCollider(RADIUS,0x0001ffff,.24).setContactSkin(.0013).setMass(.215),rigid);
+            ball.hopperBody=rigid;
+        },
+        remove(ball,empty){
+            world.removeRigidBody(ball.hopperBody);
+            ball.hopperBody=null;
+            if(empty){
+                for(const rigid of guides.values())world.removeRigidBody(rigid);
+                guides.clear();
+            }
+        },
+        free(){world.free();},
+        step(balls,gravity,turn,turnAcceleration,roller,intakes,feeders){
+            if(!balls.length)return;
+            world.gravity=gravity;
+            const extension=max[0]-x1;
+            if(Math.abs(max[0]-previousEdge)>.0005){
+                for(const {wall,size,position} of stretch){
+                    wall.setHalfExtents({...size,x:size.x+extension*.5});
+                    wall.setTranslation({...position,x:position.x+extension*.5});
+                }
+                front.wall.setTranslation({...front.position,x:front.position.x+extension});
+                previousEdge=max[0];
+            }
+            const active=new Set();
+            for(const {ball} of [...intakes,...feeders]){
+                const p=ball.local;
+                if(p.x<min[0]-.12||p.x>max[0]+.12||p.y<min[1]-.12||p.y>max[1]+.12||
+                    p.z<min[2]-.12||p.z>max[2]+.12)continue;
+                active.add(ball);
+                let rigid=guides.get(ball);
+                if(!rigid){
+                    rigid=world.createRigidBody(R.RigidBodyDesc.kinematicPositionBased().setTranslation(p.x,p.y,p.z));
+                    world.createCollider(ballCollider(RADIUS-.002,0x00020001,.16),rigid);
+                    guides.set(ball,rigid);
+                }else rigid.setNextKinematicTranslation(p);
+            }
+            for(const [ball,rigid] of guides){
+                if(active.has(ball))continue;
+                world.removeRigidBody(rigid);
+                guides.delete(ball);
+            }
+            for(const {hopperBody:rigid,local} of balls){
+                const v=rigid.linvel();
+                // Apparent acceleration in the turning chassis and the drive
+                // from the roller bed only where a ball can touch it.
+                const floorDrive=local.y<min[1]+RADIUS+.018?roller:null;
+                const tw=turn*turn;
+                rigid.applyImpulse({
+                    x:dt*.215*(-turn*2*v.z+tw*local.x-turnAcceleration*local.z+(floorDrive?.x??0)),
+                    y:0,
+                    z:dt*.215*(turn*2*v.x+tw*local.z+turnAcceleration*local.x+(floorDrive?.z??0))
+                },true);
+            }
+            world.step();
+            for(const ball of balls){
+                const p=ball.hopperBody.translation(),v=ball.hopperBody.linvel();
+                let outside=false;
+                for(const [i,axis] of axes.entries()){
+                    const low=min[i]+RADIUS+.0005,high=max[i]-RADIUS-.0005;
+                    if(p[axis]>=low&&p[axis]<=high)continue;
+                    p[axis]=Math.min(high,Math.max(low,p[axis]));
+                    if(p[axis]===low&&v[axis]<0||p[axis]===high&&v[axis]>0)v[axis]=0;
+                    outside=true;
+                }
+                if(outside){
+                    ball.hopperBody.setTranslation(p,true);
+                    ball.hopperBody.setLinvel(v,true);
+                }
+                ball.local.set(p.x,p.y,p.z);
+            }
         }
     };
-    for(const ball of balls){
-        const {local,hopperVelocity}=ball;
-        hopperVelocity.addScaledVector(force,dt);
-        const turn=rotation*dt;
-        hopperVelocity.x+=turn*(2*hopperVelocity.z+local.z);
-        hopperVelocity.z-=turn*(2*hopperVelocity.x+local.x);
-        if(rollers&&local.y<min[1]+RADIUS+.04){
-            const phase=time*19+local.z*10+local.x*7;
-            hopperVelocity.x+=dt*.46*Math.cos(phase);
-            hopperVelocity.z+=dt*.50*Math.sin(phase);
-        }
-        hopperVelocity.multiplyScalar(Math.exp(-1.7*dt));
-        ball.local.addScaledVector(hopperVelocity,dt);
-        limit(ball);
-    }
-    const sorted=balls.slice().sort((a,b)=>a.local.x-b.local.x);
-    const neighbors=[];
-    for(let i=0;i<sorted.length;i++){
-        const a=sorted[i];
-        for(let j=i+1;j<sorted.length&&sorted[j].local.x-a.local.x<FUEL_DIAMETER+.09;j++)
-            if(a.local.distanceToSquared(sorted[j].local)<(FUEL_DIAMETER+.09)**2)neighbors.push(a,sorted[j]);
-    }
-    const guides=[...intakes,...feeders].map(guide=>guide.ball);
-    const separation=FUEL_DIAMETER+.003;
-    const separate=(a,b,fixed,impactPass)=>{
-        const x=b.local.x-a.local.x,y=b.local.y-a.local.y,z=b.local.z-a.local.z;
-        const squared=x*x+y*y+z*z;
-        if(squared>=separation*separation)return 0;
-        const length=Math.sqrt(squared);
-        const nx=length>1e-6?x/length:1,ny=length>1e-6?y/length:0,nz=length>1e-6?z/length:0;
-        const penetration=separation-length;
-        const shift=penetration*(fixed?1:.51);
-        a.local.x-=nx*shift;a.local.y-=ny*shift;a.local.z-=nz*shift;
-        if(!fixed){
-            b.local.x+=nx*shift;b.local.y+=ny*shift;b.local.z+=nz*shift;
-        }
-        if(impactPass&&!fixed){
-            const va=a.hopperVelocity,vb=b.hopperVelocity;
-            const impact=Math.min(0,(vb.x-va.x)*nx+(vb.y-va.y)*ny+(vb.z-va.z)*nz)*.62;
-            va.x+=nx*impact;va.y+=ny*impact;va.z+=nz*impact;
-            vb.x-=nx*impact;vb.y-=ny*impact;vb.z-=nz*impact;
-        }
-        limit(a);
-        if(!fixed)limit(b);
-        return penetration;
-    };
-    for(let pass=0;pass<20;pass++){
-        let correction=0;
-        for(const guide of guides)
-            for(const ball of balls)correction=Math.max(correction,separate(ball,guide,true,false));
-        for(let i=0;i<neighbors.length;i+=2)
-            correction=Math.max(correction,separate(neighbors[i],neighbors[i+1],false,pass===0));
-        if(correction<.0007)break;
-    }
 }

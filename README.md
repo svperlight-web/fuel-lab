@@ -14,7 +14,7 @@ Run `python3 -m http.server 8770 --bind 127.0.0.1` from this folder and open htt
 
 The menu includes robot selection, an endless sandbox, a REBUILT practice layout, saved button and keyboard mappings, stick deadzone, and audio volume. Intake opens the selected mechanism and holds the open position until stowed.
 
-Floor fuel and launched shots use rigid-body physics. Rollers carry accepted fuel through measured waypoints and drop it into the hopper, where the balls roll under gravity, bump one another, and respond to changes in robot speed. The intake waits when it cannot find a clear opening into the pile. Pickup checks for a ball-sized path into the robot’s measured hopper envelope. The HUD shows the onboard count. The pile stays active during pickup and while driving.
+Floor fuel and launched shots use rigid-body physics. The intake searches for a clear opening, and the roller guide releases accepted fuel as soon as the ball clears the lip. A chassis-local physics world controls ball spin, impacts, rolling, and motion over bumps or during turns. Its moving wall colliders bound the hopper. The HUD shows the onboard count.
 
 Shooter lanes follow separate paths through the pickup, throat, and outlet. Hold Shoot in field practice to turn a fixed shooter toward the nearest hub. Turrets aim independently while you drive. Funnel and outlet positions, hopper walls, and launcher trajectories use simplified geometry.
 
