@@ -1,10 +1,10 @@
 import {FUEL_DIAMETER,hopperBounds,packingCells,intakePath,stepHopper} from './fuel-flow.js?v=2';
 import {hubEntry,hubChute,HUB_LIP,hubTarget} from './hub.js?v=3';
-import {FIELD_FUEL_COUNT,fieldFuel} from './field-fuel.js';
-import {loadWorkshopField} from './workshop-field.js?v=21';
-import {fuelChannel,shooterProfile} from './shooters.js?v=13';
+import {FIELD_FUEL_COUNT,fieldFuel} from './field-fuel.js?v=2';
+import {loadFortField} from './fort-field.js?v=1';
+import {fuelChannel,shooterProfile} from './shooters.js?v=14';
 import {buildArena,HUB_X,TRENCH_CLEARANCE} from './arena.js?v=26';
-import {activateSound,initMenu,menuOpen,settings,sound} from './menu.js?v=28';
+import {activateSound,initMenu,menuOpen,settings,sound} from './menu.js?v=29';
 import * as T from 'three';
 import R from './rapier.js';
 import {RoomEnvironment} from './RoomEnvironment.js';
@@ -79,8 +79,8 @@ world.createCollider(new R.ColliderDesc(new R.HalfSpace({x:0,y:1,z:0}))
     .setFriction(.76).setRestitution(.25));
 let hubLane=0;
 let mode='sandbox', arena=null, fieldArt=null, fieldLoad=null;
-function showWorkshopField(currentArena){
-    fieldLoad??=loadWorkshopField(renderer)
+function showFortField(currentArena){
+    fieldLoad??=loadFortField(renderer)
         .catch(error=>{fieldLoad=null;throw error;});
     fieldLoad.then(model=>{
         if(arena!==currentArena)return;
@@ -88,7 +88,7 @@ function showWorkshopField(currentArena){
         fieldArt.traverse(object=>{if(object.isMesh)object.receiveShadow=true;});
         currentArena.group.visible=false;
         scene.add(fieldArt);
-    }).catch(error=>console.warn('Using the practice field while the Workshop field is unavailable',error));
+    }).catch(error=>console.warn('Using the practice field while the FortFRC field is unavailable',error));
 }
 // Guided fuel is carried in robot coordinates. Loose fuel uses Rapier.
 const FUEL=0x0002ffff;
@@ -227,7 +227,7 @@ function setMode(next){
     mode=next;ground.visible=mode==='sandbox';
     const backdrop=mode==='field'?'#111722':'#253447';
     scene.background.set(backdrop);scene.fog.color.set(backdrop);
-    if(mode==='field'){arena=buildArena(R,world,fieldMat);scene.add(arena.group);showWorkshopField(arena);}
+    if(mode==='field'){arena=buildArena(R,world,fieldMat);scene.add(arena.group);showFortField(arena);}
     if(activeModel)setup(activeModel.row);
     $('status').textContent=loading?'Loading robot…':'';
 }
@@ -298,7 +298,7 @@ function setup(row){
     hopper=false;deploy=0;secondaryDeploy=0;intakeSide=0;stowOverride=false;extend=0;spin=0;aim=0;lastFire=0;nextRelease=0;shots=0;elapsed=0;
     wheels.fill(0);clocks={};captured=[];stored=[];arrows=[];nextLane=0;run=0;
     spawnBalls();
-    if(verify){testExits.length=0;lastLaunch=null;}
+    if(verify){testExits.length=0;lastLaunch=null;peakParallel=0;}
     buttons.clear();
     paused=false;
     $('pause').textContent='Pause';
@@ -310,7 +310,7 @@ function drive(cmd,dt) {
     const velocity=body.linvel(),omega=body.angvel();
     let requested=-cmd.turn*6.4;
     if(mode==='field'&&cmd.shoot&&!activeModel.channels[0].pivot){
-        const channel=activeModel.channels[arrows[0]?.lane??nextLane%activeModel.channels.length];
+        const channel=activeModel.channels[0];
         const muzzle=globalPoint(shooterRoute(channel,robot.hoodRotation(spin)).at(-1));
         const outlet=channel.forward.clone().applyQuaternion(q);
         const desired=hubShotTarget(body.translation(),channel,outlet).sub(muzzle);
@@ -541,9 +541,11 @@ function feed(dt,cmd){
 
     const shooter=activeModel.shooter;
     const laneCount=activeModel.channels.length;
-    const lane=nextLane%laneCount;
+    let lane=nextLane%laneCount;
+    for(let i=0;i<laneCount&&arrows.some(arrow=>arrow.lane===lane);i++)lane=(lane+1)%laneCount;
     if(canRelease&&spin>.84&&(!captured.length||captured[0].waiting)&&stored.length&&lastFire<=0&&
-        (turreted?arrows.every(a=>a.lane!==lane&&a.index>=3):!arrows.length)){
+        arrows.every(a=>a.lane!==lane&&
+            a.index>=(turreted?3:activeModel.channels[a.lane].points.length-1))){
         const channel=activeModel.channels[lane];
         const inlet=channel.points[0];
         const {min,max}=activeModel.bin;
@@ -564,6 +566,7 @@ function feed(dt,cmd){
             arrows.push({ball,index:0,lane,entry,yaw:channel.yaw});
         }
     }
+    if(verify)peakParallel=Math.max(peakParallel,arrows.length);
     const currentHood=hoodRotation?robot.hoodRotation(spin):null;
     for(let i=0;i<arrows.length;i++){
         const a=arrows[i],ball=a.ball;
@@ -585,7 +588,16 @@ function feed(dt,cmd){
             continue;
         }
         const liftSpeed=shooter.type.includes('turret')?2.6:4.6;
-        if(a.index<points.length-1&&!moveThrough(a,points.slice(0,-1),dt,liftSpeed))continue;
+        if(a.index<points.length-1){
+            const previous=ball.local.clone(),index=a.index;
+            const atThroat=moveThrough(a,points.slice(0,-1),dt,liftSpeed);
+            if(!turreted&&arrows.slice(0,i).some(other=>
+                ball.local.distanceToSquared(other.ball.local)<FUEL_DIAMETER**2)){
+                ball.local.copy(previous);a.index=index;
+                continue;
+            }
+            if(!atThroat)continue;
+        }
         if(elapsed+STEP*.001<nextRelease)continue;
         const muzzle=globalPoint(points.at(-1));
         const pass=cmd.pass&&!cmd.shoot;
@@ -611,7 +623,14 @@ function feed(dt,cmd){
             setBoreProgress(a,throat,opening,-dt*2.1);
             continue;
         }
-        if(!setBoreProgress(a,throat,opening,dt*(pivot?4.2:5.4)))continue;
+        const progress=a.boreProgress??0;
+        const released=setBoreProgress(a,throat,opening,dt*(pivot?4.2:5.4));
+        if(!turreted&&arrows.slice(0,i).some(other=>
+            ball.local.distanceToSquared(other.ball.local)<FUEL_DIAMETER**2)){
+            a.boreProgress=progress;setBoreProgress(a,throat,opening,0);
+            continue;
+        }
+        if(!released)continue;
         const flight=Math.max(shooter.flight,Math.sqrt(2*Math.max(0,target.y-muzzle.y)/9.81)+.15);
         const v=hubShot?hubLaunchVelocity(muzzle,target,flight):shotVelocity(muzzle,direction,motion,spin,{
             pass,range:pass?passRange:5,height:pass?.075:muzzle.y,
@@ -737,7 +756,7 @@ window.fieldLab=inspection;
 const query=new URLSearchParams(location.search);
 const verify=query.has('verify');
 const manualPhysics=verify&&query.has('manual');
-let lastLaunch=null;
+let lastLaunch=null,peakParallel=0;
 const testExits=[];
 if(verify){
     inspection.reset=()=>setup(activeModel.row);
@@ -747,7 +766,7 @@ if(verify){
     inspection.setMode=setMode;
     inspection.fuelCount=()=>({total:balls.length,staged:balls.filter(ball=>ball.staged).length});
     inspection.trenchClearance=()=>({robot:activeModel.clearance,field:TRENCH_CLEARANCE});
-    inspection.fieldReady=()=>!!fieldArt;
+    inspection.fieldReady=()=>fieldArt?.name==='FortFRC REBUILT field';
     inspection.cameraOcclusion=()=>{
         const fade=fieldArt?.userData.fadeOccluders;
         return fade?{
@@ -784,7 +803,7 @@ if(verify){
         return {capacity:activeModel.landingPoints.length,stored:stored.map(ball=>ball.local),
             transit:[...captured,...arrows].map(({ball})=>ball.local),shots,
             escaped:balls.filter(ball=>ball.accepted&&ball.state==='floor'&&ball.lastLane===undefined).length,outside,
-            exits:testExits.slice(),hubEntries:hubLane,lastLaunch};
+            exits:testExits.slice(),hubEntries:hubLane,lastLaunch,peakParallel};
     };
     inspection.debugShot=()=>{
         const channel=activeModel.channels[arrows[0]?.lane??nextLane%activeModel.channels.length];

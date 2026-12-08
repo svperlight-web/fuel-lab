@@ -1,6 +1,6 @@
 # REBUILT Fuel Sandbox
 
-Run `python3 -m http.server 8770 --bind 127.0.0.1` from this folder and open http://127.0.0.1:8770. Running a local server lets the browser load the robot assets and physics engine. The game has no external runtime dependencies.
+Run `python3 -m http.server 8770 --bind 127.0.0.1` from this folder and open http://127.0.0.1:8770. Running a local server lets the browser load the robot assets and physics engine. The local package includes the field model. GitHub Pages can load the same model from its pinned FortFRC source commit.
 
 | Xbox-style controller | Keyboard | Action |
 | --- | --- | --- |
@@ -25,3 +25,5 @@ References for the handling targets are [MoSim’s REBUILT trailer](https://www.
 Turreted robots hold a world direction while the chassis turns in the sandbox. In REBUILT practice each turret aims independently using the nearest hub’s modeled AprilTag and the offset to the scoring opening. The turret waits until its outlet is aligned, then launches a simulated arc through the opening. Feeder outlets rotate with the turret pivots. Fixed drums and dumpers follow chassis heading.
 
 Trenches and individual driver stations fade when they block the view of the robot. The field remains solid during the fade.
+
+The field model and staged fuel come from the FortFRC December 7 package. See FORT-FIELD-SOURCE.txt and LICENSE-fort-field.txt. The checker carpet is rendered separately and the field shares the existing regulation-scale collision volumes. Wide dumpers use two or three feed lanes so one ball can enter its guide while another reaches the outlet.

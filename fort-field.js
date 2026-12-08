@@ -1,0 +1,120 @@
+import * as T from 'three';
+import {GLTFLoader} from './GLTFLoader.js';
+import {MeshoptDecoder} from './meshopt_decoder.module.js';
+
+export async function loadFortField(renderer){
+    const loader=new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
+    const local=new URL('./fort-field.glb',import.meta.url);
+    const source='https://raw.githubusercontent.com/svperlight-web/FortFRC/727daf200bb0b9588ab75945c98d8be33027fb95/assets/rebuilt/field.glb';
+    const url=location.hostname.endsWith('.github.io')?source:local.href;
+    const {scene}=await loader.loadAsync(url);
+    scene.name='FortFRC REBUILT field';
+    scene.updateMatrixWorld(true);
+
+    const blockers=[];
+    for(const side of [-1,1]){
+        for(const edge of [-1,1]){
+            blockers.push({
+                bounds:new T.Box3().setFromCenterAndSize(
+                    new T.Vector3(side*3.645,.68,edge*3.28),new T.Vector3(.40,.55,1.65)),
+                parts:[],alpha:1
+            });
+        }
+        for(const z of [-2.8,-.98,.89,2.76]){
+            blockers.push({
+                bounds:new T.Box3().setFromCenterAndSize(
+                    new T.Vector3(side*8.32,1.04,z),new T.Vector3(.44,2.12,1.84)),
+                parts:[],alpha:1
+            });
+        }
+    }
+    const meshes=[];
+    scene.traverse(mesh=>{if(mesh.isMesh)meshes.push(mesh);});
+    const center=new T.Vector3(),vertex=new T.Vector3();
+    for(const mesh of meshes){
+        const mat=mesh.material;
+        if(mat.name==='mat_4'){mesh.visible=false;continue;}
+        if(mat.color.r>.98&&mat.color.g<.01&&mat.color.b<.01)mat.color.setHex(0x2867c7);
+        else if(mat.color.b>.98&&mat.color.r<.01&&mat.color.g<.01)mat.color.setHex(0xd83d4b);
+        mat.metalness=Math.min(.24,mat.metalness);
+        mat.roughness=Math.max(.50,mat.roughness);
+        if(mat.transparent)mat.depthWrite=false;
+
+        const {geometry}=mesh,index=geometry.index,positions=geometry.attributes.position;
+        if(!index)continue;
+        const lists=Array.from({length:blockers.length+1},()=>[]);
+        for(let i=0;i<index.count;i+=3){
+            const a=index.getX(i),b=index.getX(i+1),c=index.getX(i+2);
+            center.fromBufferAttribute(positions,a)
+                .add(vertex.fromBufferAttribute(positions,b))
+                .add(vertex.fromBufferAttribute(positions,c))
+                .multiplyScalar(1/3).applyMatrix4(mesh.matrixWorld);
+            const zone=blockers.findIndex(region=>region.bounds.containsPoint(center));
+            lists[zone+1].push(a,b,c);
+        }
+        for(let i=1;i<lists.length;i++){
+            if(!lists[i].length)continue;
+            const pieceGeometry=new T.BufferGeometry();
+            for(const [name,attribute] of Object.entries(geometry.attributes))pieceGeometry.setAttribute(name,attribute);
+            pieceGeometry.setIndex(lists[i]);
+            const piece=new T.Mesh(pieceGeometry,mat.clone());
+            piece.receiveShadow=true;
+            mesh.add(piece);
+            blockers[i-1].parts.push({material:piece.material,opacity:mat.opacity,
+                transparent:mat.transparent,depthWrite:mat.depthWrite});
+        }
+        geometry.setIndex(lists[0]);
+    }
+
+    const tiles=document.createElement('canvas');
+    tiles.width=tiles.height=128;
+    const ctx=tiles.getContext('2d');
+    ctx.fillStyle='#333d4e';
+    ctx.fillRect(0,0,128,128);
+    ctx.fillStyle='#3d4757';
+    ctx.fillRect(0,0,64,64);
+    ctx.fillRect(64,64,64,64);
+    let seed=231;
+    for(let i=0;i<5600;i++){
+        seed=(Math.imul(seed,1664525)+1013904223)>>>0;
+        ctx.fillStyle=i%2?'#c3d0db18':'#10182828';
+        ctx.fillRect(seed%128,seed>>>15&127,1,1);
+    }
+    const map=new T.CanvasTexture(tiles);
+    map.colorSpace=T.SRGBColorSpace;
+    map.wrapS=map.wrapT=T.RepeatWrapping;
+    map.repeat.set(10,5);
+    map.anisotropy=Math.min(8,renderer.capabilities.getMaxAnisotropy());
+    const floor=new T.Mesh(new T.PlaneGeometry(16.54,8.07),new T.MeshStandardMaterial({map,roughness:.97}));
+    floor.name='Checkered carpet';
+    floor.rotation.x=-Math.PI/2;
+    floor.position.y=.0005;
+    floor.receiveShadow=true;
+    scene.add(floor);
+
+    const ray=new T.Ray(),hit=new T.Vector3();
+    scene.userData.fadeOccluders=(eye,target,dt)=>{
+        ray.origin.copy(eye);
+        ray.direction.copy(target).sub(eye).normalize();
+        const length=eye.distanceTo(target);
+        let faded=0;
+        for(const blocker of blockers){
+            const blocked=ray.intersectBox(blocker.bounds,hit)&&eye.distanceTo(hit)<length-.08;
+            if(blocked)faded++;
+            const goal=blocked?.18:1;
+            blocker.alpha+=(goal-blocker.alpha)*Math.min(1,dt*13);
+            if(Math.abs(goal-blocker.alpha)<.012)blocker.alpha=goal;
+            for(const part of blocker.parts){
+                const transparent=blocker.alpha<.99||part.transparent;
+                if(transparent!==part.material.transparent){
+                    part.material.transparent=transparent;
+                    part.material.needsUpdate=true;
+                }
+                part.material.opacity=part.opacity*blocker.alpha;
+                part.material.depthWrite=blocker.alpha>=.99&&part.depthWrite;
+            }
+        }
+        return faded;
+    };
+    return scene;
+}
