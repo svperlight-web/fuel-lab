@@ -144,6 +144,19 @@ export async function loadRobot(row) {
         const morph=geometry.morphAttributes.position??=[];
         const index=morph.length;
         morph.push(new T.Float32BufferAttribute(values,3));
+        // Three.js packs every existing morph channel at each target index.
+        for(const channel of ['normal','color']){
+            const targets=geometry.morphAttributes[channel];
+            if(!targets?.length)continue;
+            const base=geometry.attributes[channel];
+            const size=targets[0].itemSize;
+            const neutral=new Float32Array(position.count*size);
+            if(!geometry.morphTargetsRelative){
+                for(let i=0;i<position.count;i++)
+                    for(let axis=0;axis<size;axis++)neutral[i*size+axis]=base.getComponent(i,axis);
+            }
+            targets.push(new T.Float32BufferAttribute(neutral,size));
+        }
         mesh.updateMorphTargets();
         fabrics.push({mesh,index});
     });
