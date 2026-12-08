@@ -62,6 +62,60 @@ function remove620LooseFasteners(wrapper) {
     return removed;
 }
 
+// Measured attachment rails in chassis coordinates, before and after deployment.
+const netRails={
+    '581':  [.320,.578,.338,.539,.643,.527,.339],
+    '1114': [-.027,.691,.155,.752,.449,.692,.370],
+    '1678': [.227,.552,.235,.581,.538,.699,.335],
+    '1690': [.297,.554,.309,.545,.621,.480,.352],
+    '1706': [-.009,.521,.321,.504,.625,.492,.371],
+    '6328': [.015,.557,.352,.509,.660,.509,.333],
+    '7769': [-.020,.554,.322,.521,.624,.492,.349],
+    '9072': [.103,.462,.249,.639,.546,.519,.366]
+};
+function buildHopperNet(wrapper,id){
+    const anchors=netRails[id];
+    if(!anchors)return null;
+    wrapper.traverse(mesh=>{
+        if(!mesh.isMesh)return;
+        for(let node=mesh;node&&node!==wrapper;node=node.parent){
+            if(/hopper[_ .-]*(?:net|blanket)|match[_ .-]*hopper[_ .-]*net/i.test(node.name)){
+                mesh.visible=false;
+                break;
+            }
+        }
+    });
+    const [back,backY,closed,closedY,open,openY,width]=anchors;
+    const rows=Math.max(5,Math.round((open-back)/.034)),columns=Math.round(width*2/.034);
+    const samples=[];
+    for(let i=0;i<=rows;i++)for(let j=0;j<=columns;j++){
+        const x=i/rows,z=j/columns;
+        if(i<rows)samples.push(x,z,(i+1)/rows,z);
+        if(j<columns)samples.push(x,z,x,(j+1)/columns);
+    }
+    const positions=new T.BufferAttribute(new Float32Array(samples.length/2*3),3).setUsage(T.DynamicDrawUsage);
+    const geometry=new T.BufferGeometry().setAttribute('position',positions);
+    const material=new T.LineBasicMaterial({color:id==='9072'?0xd98c3d:id==='1114'?0x9e2027:0x242935});
+    const net=new T.LineSegments(geometry,material);
+    net.name='Anchored hopper net';
+    net.frustumCulled=false;
+    wrapper.add(net);
+    let lastPose=-1,lastLoad=-1;
+    return (pose,load)=>{
+        if(Math.abs(pose-lastPose)<.001&&Math.abs(load-lastLoad)<.001)return;
+        lastPose=pose;lastLoad=load;
+        const front=T.MathUtils.lerp(closed,open,pose);
+        const frontY=T.MathUtils.lerp(closedY,openY,pose);
+        for(let i=0;i<samples.length;i+=2){
+            const along=samples[i],across=samples[i+1]*2-1;
+            const pinned=(1-Math.abs(across))*Math.sin(Math.PI*along);
+            const y=T.MathUtils.lerp(backY,frontY,along)+(load-.009*pose)*pinned;
+            positions.setXYZ(i/2,T.MathUtils.lerp(back,front,along),y,across*width);
+        }
+        positions.needsUpdate=true;
+    };
+}
+
 export async function loadRobot(row) {
     const {scene,animations}=await loader.loadAsync('./'+row.id+'.glb');
     const nodes=new Map();
@@ -110,48 +164,7 @@ export async function loadRobot(row) {
         }
     }
     wrapper.updateMatrixWorld(true);
-    const fabrics=[];
-    wrapper.traverse(mesh=>{
-        if(!mesh.isMesh)return;
-        let attached=false;
-        for(let node=mesh;node&&node!==wrapper;node=node.parent){
-            if(/hopper[_ .-]*(?:net|blanket)|match[_ .-]*hopper[_ .-]*net/i.test(node.name)){
-                attached=true;
-                break;
-            }
-        }
-        if(!attached)return;
-        const geometry=mesh.geometry.clone();
-        mesh.geometry=geometry;
-        const position=geometry.attributes.position;
-        const worldToMesh=mesh.matrixWorld.clone().invert();
-        const localUp=new T.Vector3(0,1,0).applyMatrix4(worldToMesh)
-            .sub(new T.Vector3().applyMatrix4(worldToMesh));
-        const bounds=new T.Box3().setFromObject(mesh,true);
-        const mid=(bounds.max.z+bounds.min.z)/2;
-        const halfWidth=(bounds.max.z-bounds.min.z)/2;
-        if(halfWidth<.05)return;
-        const vertex=new T.Vector3(),weights=new Float32Array(position.count);
-        for(let i=0;i<position.count;i++){
-            const z=vertex.fromBufferAttribute(position,i).applyMatrix4(mesh.matrixWorld).z;
-            weights[i]=Math.max(0,1-Math.abs(z-mid)/halfWidth);
-        }
-        geometry.setAttribute('hopperNetWeight',new T.Float32BufferAttribute(weights,1));
-        const bend={value:new T.Vector3()};
-        const flexMaterial=source=>{
-            const material=source.clone();
-            material.onBeforeCompile=shader=>{
-                shader.uniforms.hopperNetBend=bend;
-                shader.vertexShader=shader.vertexShader.replace('#include <common>',
-                    '#include <common>\nattribute float hopperNetWeight;\nuniform vec3 hopperNetBend;')
-                    .replace('#include <morphtarget_vertex>',
-                        '#include <morphtarget_vertex>\ntransformed += hopperNetWeight * hopperNetBend;');
-            };
-            return material;
-        };
-        mesh.material=Array.isArray(mesh.material)?mesh.material.map(flexMaterial):flexMaterial(mesh.material);
-        fabrics.push({bend,localUp});
-    });
+    const fabric=buildHopperNet(wrapper,row.id);
     const turretTracks=tracks.filter(t=>t.mode==='aim'&&t.prop==='quaternion')
         .map(track=>({track,pivot:wrapper.worldToLocal(track.node.getWorldPosition(new T.Vector3()))}))
         .sort((a,b)=>a.pivot.z-b.pivot.z);
@@ -201,7 +214,7 @@ export async function loadRobot(row) {
                 t.node.quaternion.copy(yaw).multiply(initial);
             }else t.node[t.prop].fromArray(values);
         }
-        for(const {bend,localUp} of fabrics)bend.value.copy(localUp).multiplyScalar(netFlex);
+        fabric?.(Math.max(deploy,hopper),netFlex);
     }};
 }
 
