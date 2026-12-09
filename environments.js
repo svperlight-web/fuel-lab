@@ -46,20 +46,24 @@ export function createEnvironments(scene,sun,hemi,mobile){
   const mat=new T.MeshStandardMaterial({color,roughness:.86,...opts});
   const mesh=new T.InstancedMesh(geo,mat,items.length);
   items.forEach((a,i)=>{dummy.position.set(...a.slice(0,3));dummy.scale.set(...(a[3]||[1,1,1]));dummy.rotation.set(...(a[4]||[0,0,0]));dummy.updateMatrix();mesh.setMatrixAt(i,dummy.matrix);});
-  mesh.receiveShadow=true;group.add(mesh);return mesh;
+  mesh.receiveShadow=true;mesh.castShadow=!mobile&&items.length<250;group.add(mesh);return mesh;
  }
  function plane(size,y,color){const mesh=new T.Mesh(new T.PlaneGeometry(size,size),new T.MeshStandardMaterial({color,roughness:.9}));mesh.rotation.x=-Math.PI/2;mesh.position.y=y;mesh.receiveShadow=true;group.add(mesh);return mesh;}
  function clear(){if(!group)return;scene.remove(group);group.traverse(o=>{o.geometry?.dispose();o.material?.dispose();});group=null;water=null;snow=null;waterTime=null;cheer=null;cheerItems=[];}
  function apply(id,mode){
   clear();clock=0;seed=781;
   const indoor=id==='worlds'||mode!=='field';
-  scene.background.set(indoor?'#202b43':id==='winter'?'#bfd8e8':'#81c8ec');
+  scene.background.set(indoor?'#080e20':id==='winter'?'#bfd8e8':'#81c8ec');
   scene.fog.color.copy(scene.background);scene.fog.density=indoor?.027:id==='winter'?.031:.018;
-  sun.color.set(indoor?'#fff4e8':id==='winter'?'#e9f5ff':'#fff0ce');sun.intensity=indoor?2.5:2.25;
-  hemi.color.set(indoor?'#a9bfff':id==='winter'?'#dcefff':'#d1f5ff');hemi.groundColor.set(indoor?'#64749a':id==='winter'?'#a9c7dc':'#d3b17a');hemi.intensity=indoor?.75:1.05;
+  sun.color.set(indoor?'#fff4e8':id==='winter'?'#e9f5ff':'#fff0ce');sun.intensity=indoor?3.5:id==='winter'?3.1:3.7;
+  hemi.color.set(indoor?'#a9bfff':id==='winter'?'#dcefff':'#d1f5ff');hemi.groundColor.set(indoor?'#252c48':id==='winter'?'#79b5da':'#7894a8');hemi.intensity=indoor?.22:id==='winter'?.82:.65;
+  scene.environmentIntensity=indoor?.25:id==='winter'?.55:.48;
+  sun.userData.offset=indoor?[-3,15,2]:id==='winter'?[-10,9,5]:[-8,11,-6];
+  scene.fog.density=indoor?.012:id==='winter'?.043:.009;
+  sun.shadow.radius=2;
   if(mode!=='field')return;
   group=new T.Group();scene.add(group);
-  const sky=new T.Mesh(new T.SphereGeometry(58,32,16),new T.ShaderMaterial({side:T.BackSide,depthWrite:false,uniforms:{top:{value:new T.Color(indoor?'#10182e':id==='winter'?'#729ab9':'#368dc5')},bottom:{value:new T.Color(indoor?'#38496a':id==='winter'?'#e7edf3':'#d8ecdf')}},vertexShader:'varying vec3 v; void main(){v=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',fragmentShader:'varying vec3 v; uniform vec3 top; uniform vec3 bottom; void main(){gl_FragColor=vec4(mix(bottom,top,smoothstep(-.12,.75,normalize(v).y)),1.); #include <colorspace_fragment>\n}'.replace('; #include',';\n#include')}));group.add(sky);
+  const sky=new T.Mesh(new T.SphereGeometry(58,32,16),new T.ShaderMaterial({side:T.BackSide,depthWrite:false,uniforms:{top:{value:new T.Color(indoor?'#050914':id==='winter'?'#84b0ce':'#0867b3')},bottom:{value:new T.Color(indoor?'#141c32':id==='winter'?'#e4eff6':'#c7e5ed')}},vertexShader:'varying vec3 v; void main(){v=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',fragmentShader:'varying vec3 v; uniform vec3 top; uniform vec3 bottom; void main(){gl_FragColor=vec4(mix(bottom,top,smoothstep(-.12,.75,normalize(v).y)),1.); #include <colorspace_fragment>\n}'.replace('; #include',';\n#include')}));group.add(sky);
   const box=new T.BoxGeometry(1,1,1);
   if(id==='worlds'){
    plane(120,-.28,'#202737');
@@ -95,7 +99,8 @@ export function createEnvironments(scene,sun,hemi,mobile){
    for(const z of [-9,9]){lights.push([0,9,z,[30,.24,.3]]);for(let x=-13;x<=13;x+=2)lights.push([x,8.8,z,[.75,.15,.36]]);}
    batch(new T.BoxGeometry(1,1,1),'#d7e7ff',lights,{emissive:'#a4bdff',emissiveIntensity:1.5});
    batch(new T.BoxGeometry(1,1,1),'#171e32',[[0,8,-15,[35,16,.5]],[0,8,15,[35,16,.5]],[-17,8,0,[.5,16,30]],[17,8,0,[.5,16,30]]]);
-   for(const side of [-1,1]){const l=new T.PointLight(side<0?'#527cff':'#ff527b',38,22,2);l.position.set(side*10,5,0);group.add(l);}
+   for(const side of [-1,1]){const l=new T.PointLight(side<0?'#244cff':'#ff2448',95,18,2);l.position.set(side*6,4,side*9);group.add(l);}
+   for(const x of [-6,0,6]){const l=new T.SpotLight('#f3f7ff',180,24,.48,.65,2);l.position.set(x,10,0);l.target.position.set(x,0,0);group.add(l,l.target);}
   }else if(id==='winter'){
    plane(120,-.24,'#e0edf3');
    const peaks=[],drifts=[],cabins=[],roofs=[],windows=[];
