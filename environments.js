@@ -66,7 +66,7 @@ export function createEnvironments(scene,sun,hemi,mobile){
     const geometry=node.geometry.clone().applyMatrix4(node.matrixWorld);
     geometry.translate(-(bounds.min.x+bounds.max.x)/2,-bounds.min.y,-(bounds.min.z+bounds.max.z)/2);
     const material=node.material.clone();
-    if(winter&&/leaf|leaves|pine/i.test(material.name))material.color.lerp(new T.Color('#dceaf3'),.65);
+    if(winter&&/leaf|leaves/i.test(material.name))material.color.lerp(new T.Color('#dceaf3'),.65);
     material.roughness=.85;
     const instances=new T.InstancedMesh(geometry,material,placements.length);
     placements.forEach((p,i)=>{const scale=p[2]/height;dummy.position.set(p[0],-.13,p[1]);dummy.rotation.set(0,p[3],0);dummy.scale.setScalar(scale);dummy.updateMatrix();instances.setMatrixAt(i,dummy.matrix);});
@@ -77,7 +77,7 @@ export function createEnvironments(scene,sun,hemi,mobile){
  }
 
  function plane(size,y,color){const mesh=new T.Mesh(new T.PlaneGeometry(size,size),new T.MeshStandardMaterial({color,roughness:.9}));mesh.rotation.x=-Math.PI/2;mesh.position.y=y;mesh.receiveShadow=true;group.add(mesh);return mesh;}
- function clear(){if(!group)return;scene.remove(group);group.traverse(o=>{o.geometry?.dispose();o.material?.map?.dispose();o.material?.dispose();});group=null;water=null;snow=null;waterTime=null;cheer=null;cheerItems=[];}
+ function clear(){if(!group)return;scene.remove(group);group.traverse(o=>{o.geometry?.dispose();o.material?.dispose();});group=null;water=null;snow=null;waterTime=null;cheer=null;cheerItems=[];}
  function apply(id,mode){
   if(id==='worlds')id='winter';
   clear();clock=0;seed=781;
@@ -184,9 +184,8 @@ export function createEnvironments(scene,sun,hemi,mobile){
     for(let k=0;k<4;k++){const w=h*(.34-k*.055),y=h*(.32+k*.17);needles.push([x,y,z,[w,h*.39,w]]);caps.push([x,y+h*.07,z,[w*.85,h*.31,w*.85]]);}
     rocks.push([x,.04,z,[.6+random(),.35,.7]]);
    }
-   batch(new T.CylinderGeometry(.5,.65,1,6),'#65594b',trunks);
-   batch(new T.ConeGeometry(.5,1,12),'#315c61',needles);
-   batch(new T.ConeGeometry(.5,1,7),'#d5e8ef',caps);
+   const pineFallback=[batch(new T.CylinderGeometry(.5,.65,1,6),'#65594b',trunks),batch(new T.ConeGeometry(.5,1,12),'#315c61',needles),batch(new T.ConeGeometry(.5,1,7),'#d5e8ef',caps)];
+   populate('https://raw.githubusercontent.com/tilakpatell/tilakverse-assets/85064399bbdacc0e8cc50807179490314bc4ff1c/quaternius/stylized-nature-megakit/glTF/Pine_1.gltf',pinePlaces,pineFallback,true);
    batch(new T.IcosahedronGeometry(1,0),'#b5d5e6',rocks);
    const p=new Float32Array((mobile?130:350)*3);
    for(let i=0;i<p.length;i+=3){p[i]=(random()-.5)*48;p[i+1]=random()*12;p[i+2]=(random()-.5)*40;}
