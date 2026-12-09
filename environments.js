@@ -12,7 +12,7 @@ export function carpetTexture(renderer){
  for(let i=0;i<im.data.length;i+=4){
   s=(Math.imul(s,1664525)+1013904223)>>>0;
   const x=(i/4)%256,y=Math.floor(i/1024);
-  const n=112+(s>>>27)-16+((x%3===0&&y%2===0)?8:0);
+  const n=96+(s>>>27)-16+((x%3===0&&y%2===0)?8:0);
   im.data.set([n,n+3,n+7,255],i);
  }
  ctx.putImageData(im,0,0);
@@ -49,7 +49,7 @@ export function createEnvironments(scene,sun,hemi,mobile){
   mesh.receiveShadow=true;mesh.castShadow=!mobile&&items.length<250;group.add(mesh);return mesh;
  }
  function plane(size,y,color){const mesh=new T.Mesh(new T.PlaneGeometry(size,size),new T.MeshStandardMaterial({color,roughness:.9}));mesh.rotation.x=-Math.PI/2;mesh.position.y=y;mesh.receiveShadow=true;group.add(mesh);return mesh;}
- function clear(){if(!group)return;scene.remove(group);group.traverse(o=>{o.geometry?.dispose();o.material?.dispose();});group=null;water=null;snow=null;waterTime=null;cheer=null;cheerItems=[];}
+ function clear(){if(!group)return;scene.remove(group);group.traverse(o=>{o.geometry?.dispose();o.material?.map?.dispose();o.material?.dispose();});group=null;water=null;snow=null;waterTime=null;cheer=null;cheerItems=[];}
  function apply(id,mode){
   clear();clock=0;seed=781;
   const indoor=id==='worlds'||mode!=='field';
@@ -68,8 +68,8 @@ export function createEnvironments(scene,sun,hemi,mobile){
   if(id==='worlds'){
    plane(120,-.28,'#202737');
    const tiers=[],people=[],rails=[],lights=[];
-   for(const side of [-1,1])for(let row=0;row<7;row++){
-    const z=side*(7+row*.85),y=.15+row*.53;
+   for(const side of [-1,1])for(let row=0;row<11;row++){
+    const z=side*(7+row*.73),y=.15+row*.43;
     tiers.push([0,y,z,[25,.55,1]]);
     rails.push([0,y+.31,z-side*.43,[25,.045,.045]]);
     for(let j=0;j<(mobile?32:64);j++)people.push([-12+j*(24/(mobile?31:63)),y+.66,z,[.23,.48,.23]]);
@@ -92,14 +92,50 @@ export function createEnvironments(scene,sun,hemi,mobile){
    const palette=['#2864bb','#bc3b57','#27364e','#8499b6','#e6b94e'];
    people.forEach((_,i)=>crowd.setColorAt(i,new T.Color(palette[Math.floor(random()*palette.length)])));
    const banners=[],trusses=[];
-   for(const side of [-1,1])for(let x=-14;x<=14;x+=4){trusses.push([x,5.6,side*13,[.13,11,.13]]);banners.push([x,6.5,side*12.9,[2.7,1.1,.05]]);}
+   for(const side of [-1,1])for(let x=-14;x<=14;x+=4){trusses.push([x,5.6,side*16,[.13,11,.13]]);banners.push([x,6.5,side*15.9,[2.7,1.1,.05]]);}
    batch(new T.BoxGeometry(1,1,1),'#536079',trusses,{metalness:.5});
    const signs=batch(new T.BoxGeometry(1,1,1),'#ffffff',banners,{emissive:'#34436c',emissiveIntensity:.4});
    banners.forEach((_,i)=>signs.setColorAt(i,new T.Color(i%2?'#cd365d':'#346de2')));
    for(const z of [-9,9]){lights.push([0,9,z,[30,.24,.3]]);for(let x=-13;x<=13;x+=2)lights.push([x,8.8,z,[.75,.15,.36]]);}
    batch(new T.BoxGeometry(1,1,1),'#d7e7ff',lights,{emissive:'#a4bdff',emissiveIntensity:1.5});
-   batch(new T.BoxGeometry(1,1,1),'#171e32',[[0,8,-15,[35,16,.5]],[0,8,15,[35,16,.5]],[-17,8,0,[.5,16,30]],[17,8,0,[.5,16,30]]]);
+   batch(new T.BoxGeometry(1,1,1),'#171e32',[[0,9,-20,[48,18,.5]],[0,9,20,[48,18,.5]],[-24,9,0,[.5,18,40]],[24,9,0,[.5,18,40]]]);
    for(const side of [-1,1]){const l=new T.PointLight(side<0?'#244cff':'#ff2448',95,18,2);l.position.set(side*6,4,side*9);group.add(l);}
+   
+// Render-only championship venue dressing.
+   const beams=[],posts=[],drapes=[],tables=[],cases=[],steps=[],leds=[];
+   for(const side of [-1,1]){
+    for(let x=-20;x<=20;x+=4){posts.push([x,5.5,side*19,[.22,11,.22]]);beams.push([x,11,0,[.18,.32,38]]);}
+    for(const x of [-14,14]){
+     for(let i=0;i<11;i++)steps.push([x,.05+i*.43,side*(6.6+i*.73),[1.3,.42,.72]]);
+     drapes.push([x,1.5,side*5.8,[2.8,3,.1]]);
+    }
+    for(let i=0;i<5;i++){const x=-9+i*4.5;tables.push([x,.75,side*5.1,[1.5,.12,.65]]);cases.push([x,.31,side*5.1,[.8,.6,.5]]);}
+    leds.push([0,.08,side*6.1,[24,.06,.06]]);
+   }
+   for(const z of [-18,-9,0,9,18])beams.push([0,11,z,[44,.32,.18]]);
+   batch(new T.BoxGeometry(1,1,1),'#303849',beams,{metalness:.7});
+   batch(new T.BoxGeometry(1,1,1),'#394658',posts,{metalness:.6});
+   batch(new T.BoxGeometry(1,1,1),'#171d2c',drapes);
+   batch(new T.BoxGeometry(1,1,1),'#465367',tables);
+   batch(new T.BoxGeometry(1,1,1),'#202832',cases,{metalness:.35});
+   batch(new T.BoxGeometry(1,1,1),'#788398',steps);
+   const strips=batch(new T.BoxGeometry(1,1,1),'#ffffff',leds,{emissive:'#5575ee',emissiveIntensity:2});
+   leds.forEach((_,i)=>strips.setColorAt(i,new T.Color(i?'#ff5b66':'#527eff')));
+   // Large video-wall graphics are procedural, with no external downloads.
+   const display=document.createElement('canvas');display.width=1024;display.height=512;
+   const cx=display.getContext('2d');
+   cx.fillStyle='#0b1329';cx.fillRect(0,0,1024,512);
+   cx.fillStyle='#2355b7';cx.fillRect(0,285,512,227);cx.fillStyle='#bd344d';cx.fillRect(512,285,512,227);
+   cx.textAlign='center';cx.fillStyle='#fff';cx.font='bold 34px Arial';cx.fillText('FIRST ROBOTICS COMPETITION',512,66);
+   cx.font='bold 94px Arial';cx.fillText('REBUILT',512,174);cx.font='bold 36px Arial';cx.fillText('WORLD CHAMPIONSHIP  /  EINSTEIN',512,235);
+   cx.font='bold 52px Arial';cx.fillText('BLUE ALLIANCE',256,415);cx.fillText('RED ALLIANCE',768,415);
+   const screenTexture=new T.CanvasTexture(display);screenTexture.colorSpace=T.SRGBColorSpace;
+   for(const side of [-1,1]){
+    const screen=new T.Mesh(new T.PlaneGeometry(7.8,3.9),new T.MeshBasicMaterial({map:screenTexture,side:T.DoubleSide}));
+    screen.position.set(0,7.7,side*14.8);screen.rotation.y=side>0?Math.PI:0;group.add(screen);
+    const backing=new T.Mesh(new T.BoxGeometry(8,.4,.4),new T.MeshStandardMaterial({color:'#151a25'}));backing.position.set(0,9.8,side*14.8);group.add(backing);
+   }
+
    for(const x of [-6,0,6]){const l=new T.SpotLight('#f3f7ff',180,24,.48,.65,2);l.position.set(x,10,0);l.target.position.set(x,0,0);group.add(l,l.target);}
   }else if(id==='winter'){
    plane(120,-.24,'#e0edf3');
