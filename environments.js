@@ -74,7 +74,19 @@ export function createEnvironments(scene,sun,hemi,mobile){
   const mesh=new T.Mesh(geo,m);mesh.receiveShadow=true;group.add(mesh);
  }
  function placeRing(count,rx,rz,minHeight,maxHeight,spread=2){
-  const out=[];for(let i=0;i<count;i++){const ang=random()*6.283,r=1+random()*spread/Math.min(rx,rz);const x=Math.cos(ang)*rx*r,z=Math.sin(ang)*rz*r;out.push([x,z,minHeight+random()*(maxHeight-minHeight),random()*6.283]);}return out;
+  const out=[];for(let i=0;i<count;i++){const ang=random()*6.283,r=1+random()*spread/Math.min(rx,rz);const x=Math.cos(ang)*rx*r,z=Math.sin(ang)*rz*r;if(Math.abs(x)<9.0&&Math.abs(z)<4.8)continue;out.push([x,z,minHeight+random()*(maxHeight-minHeight),random()*6.283]);}return out;
+ }
+ function frozenStream(){
+  const vertices=[],uv=[],indices=[];
+  for(let i=0;i<=100;i++){
+   const x=-33+i*.66,z=10+2.3*Math.sin(x*.19)+.6*Math.sin(x*.47),w=1.2+.32*Math.cos(x*.33);
+   for(const side of [-1,1]){const zz=z+w*side;vertices.push(x,terrainHeight(x,zz,true)+.035,zz);uv.push(i/12,(side+1)/2);}
+   if(i<100){const k=i*2;indices.push(k,k+1,k+2,k+1,k+3,k+2);}
+  }
+  const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(vertices,3));g.setAttribute('uv',new T.Float32BufferAttribute(uv,2));g.setIndex(indices);g.computeVertexNormals();
+  const m=new T.MeshStandardMaterial({color:'#409dbf',roughness:.28,metalness:.12,side:T.DoubleSide});
+  m.onBeforeCompile=sh=>{sh.vertexShader='varying vec2 iceUV;\n'+sh.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\niceUV=uv;');sh.fragmentShader='varying vec2 iceUV;\n'+sh.fragmentShader.replace('#include <color_fragment>','#include <color_fragment>\nfloat n=sin(iceUV.x*14.+sin(iceUV.y*13.))+sin(iceUV.y*24.-iceUV.x*7.); float crack=1.-smoothstep(.02,.09,abs(n)); diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.75,.92,.99),crack*.55);');};
+  const mesh=new T.Mesh(g,m);mesh.receiveShadow=true;group.add(mesh);
  }
  function ridge(){
   const g=new T.PlaneGeometry(95,95,100,100);g.rotateX(-Math.PI/2);
@@ -95,6 +107,7 @@ export function createEnvironments(scene,sun,hemi,mobile){
  }
 
  async function populate(url,placements,fallback,winter){
+  if(!placements.length)return true;
   const target=group;
   try{
    if(!sourceCache.has(url))sourceCache.set(url,new GLTFLoader().loadAsync(url).catch(e=>{sourceCache.delete(url);throw e;}));
@@ -210,7 +223,7 @@ export function createEnvironments(scene,sun,hemi,mobile){
 
    for(const x of [-6,0,6]){const l=new T.SpotLight('#f3f7ff',180,24,.48,.65,2);l.position.set(x,10,0);l.target.position.set(x,0,0);group.add(l,l.target);}
   }else if(id==='winter'){
-   groundMesh(true);ridge();
+   groundMesh(true);ridge();frozenStream();
    const peaks=[],drifts=[],cabins=[],roofs=[],windows=[];
    for(let i=0;i<19;i++){const a=i*Math.PI*2/19,r=38+random()*8;peaks.push([Math.cos(a)*r,3,Math.sin(a)*r,[9+random()*8,9+random()*13,9+random()*8],[0,random()*6,0]]);}
    // Mountain silhouettes come from continuous terrain ridge.
