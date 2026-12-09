@@ -1,7 +1,7 @@
 import * as T from 'three';
+import {GLTFLoader} from './GLTFLoader.js';
 
 export const maps=[
- {id:'worlds',name:'Worlds Championship',desc:'Arena lights · grandstands · championship night',icon:'🏆',colors:['#121b38','#794a9e']},
  {id:'winter',name:'Alpine Frost',desc:'Snowy pines · icy blue haze · falling snow',icon:'❄',colors:['#527f9d','#d8edf5']},
  {id:'beach',name:'Coconut Coast',desc:'Turquoise ocean · palms · golden sand',icon:'☀',colors:['#087eaa','#efd199']}
 ];
@@ -48,9 +48,38 @@ export function createEnvironments(scene,sun,hemi,mobile){
   items.forEach((a,i)=>{dummy.position.set(...a.slice(0,3));dummy.scale.set(...(a[3]||[1,1,1]));dummy.rotation.set(...(a[4]||[0,0,0]));dummy.updateMatrix();mesh.setMatrixAt(i,dummy.matrix);});
   mesh.receiveShadow=true;mesh.castShadow=!mobile&&items.length<250;group.add(mesh);return mesh;
  }
+
+ // Load each source mesh once, then instance its primitives across the landscape.
+ const sourceCache=new Map();
+ async function populate(url,placements,fallback,winter){
+  const target=group;
+  try{
+   if(!sourceCache.has(url))sourceCache.set(url,new GLTFLoader().loadAsync(url).catch(e=>{sourceCache.delete(url);throw e;}));
+   const {scene:model}=await sourceCache.get(url);
+   if(group!==target)return;
+   model.updateMatrixWorld(true);
+   const bounds=new T.Box3().setFromObject(model),height=bounds.max.y-bounds.min.y;
+   if(!(height>0))return;
+   const output=new T.Group();
+   model.traverse(node=>{
+    if(!node.isMesh)return;
+    const geometry=node.geometry.clone().applyMatrix4(node.matrixWorld);
+    geometry.translate(-(bounds.min.x+bounds.max.x)/2,-bounds.min.y,-(bounds.min.z+bounds.max.z)/2);
+    const material=node.material.clone();
+    if(winter&&/leaf|leaves|pine/i.test(material.name))material.color.lerp(new T.Color('#dceaf3'),.65);
+    material.roughness=.85;
+    const instances=new T.InstancedMesh(geometry,material,placements.length);
+    placements.forEach((p,i)=>{const scale=p[2]/height;dummy.position.set(p[0],-.13,p[1]);dummy.rotation.set(0,p[3],0);dummy.scale.setScalar(scale);dummy.updateMatrix();instances.setMatrixAt(i,dummy.matrix);});
+    instances.castShadow=!mobile;instances.receiveShadow=true;output.add(instances);
+   });
+   if(output.children.length){target.add(output);fallback.forEach(m=>m.visible=false);}
+  }catch(e){console.warn('Nature model unavailable; keeping local fallback',e);}
+ }
+
  function plane(size,y,color){const mesh=new T.Mesh(new T.PlaneGeometry(size,size),new T.MeshStandardMaterial({color,roughness:.9}));mesh.rotation.x=-Math.PI/2;mesh.position.y=y;mesh.receiveShadow=true;group.add(mesh);return mesh;}
  function clear(){if(!group)return;scene.remove(group);group.traverse(o=>{o.geometry?.dispose();o.material?.map?.dispose();o.material?.dispose();});group=null;water=null;snow=null;waterTime=null;cheer=null;cheerItems=[];}
  function apply(id,mode){
+  if(id==='worlds')id='winter';
   clear();clock=0;seed=781;
   const indoor=id==='worlds'||mode!=='field';
   scene.background.set(indoor?'#080e20':id==='winter'?'#bfd8e8':'#81c8ec');
@@ -148,10 +177,10 @@ export function createEnvironments(scene,sun,hemi,mobile){
    batch(new T.BoxGeometry(1,1,1),'#795643',cabins);
    batch(new T.CylinderGeometry(0,.7,1,4,1), '#f0f5fa',roofs);
    batch(new T.BoxGeometry(1,1,1),'#ffcd88',windows,{emissive:'#ffae4e',emissiveIntensity:1.1});
-   const trunks=[],needles=[],caps=[],rocks=[];
+   const trunks=[],needles=[],caps=[],rocks=[],pinePlaces=[];
    for(let i=0;i<(mobile?50:100);i++){
     const a=random()*Math.PI*2,r=13+random()*32,x=Math.cos(a)*r,z=Math.sin(a)*r;
-    const h=3+random()*5;trunks.push([x,h*.25-.2,z,[.18,h*.5,.18]]);
+    const h=3+random()*5;pinePlaces.push([x,z,h,random()*6.28]);trunks.push([x,h*.25-.2,z,[.18,h*.5,.18]]);
     for(let k=0;k<4;k++){const w=h*(.34-k*.055),y=h*(.32+k*.17);needles.push([x,y,z,[w,h*.39,w]]);caps.push([x,y+h*.07,z,[w*.85,h*.31,w*.85]]);}
     rocks.push([x,.04,z,[.6+random(),.35,.7]]);
    }
@@ -167,7 +196,10 @@ export function createEnvironments(scene,sun,hemi,mobile){
    water=plane(120,-.45,'#139eae');
    water.material.roughness=.28;water.material.metalness=.12;
    waterTime={value:0};
-   water.material.onBeforeCompile=shader=>{shader.uniforms.uTime=waterTime;shader.vertexShader='varying vec2 oceanUV;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\noceanUV=position.xy;');shader.fragmentShader='uniform float uTime; varying vec2 oceanUV;\n'+shader.fragmentShader.replace('#include <color_fragment>','#include <color_fragment>\nfloat w=sin(oceanUV.x*2.7+oceanUV.y*1.3+uTime*1.8)+sin(oceanUV.y*4.1-oceanUV.x*.8-uTime*1.2); diffuseColor.rgb*=.86+.13*w; diffuseColor.rgb+=vec3(.12,.20,.19)*pow(max(0.,w*.5),8.);');};
+   water.material.dispose();
+   water.material=new T.ShaderMaterial({uniforms:{uTime:waterTime},vertexShader:`varying vec3 wp; void main(){wp=(modelMatrix*vec4(position,1.)).xyz;gl_Position=projectionMatrix*viewMatrix*vec4(wp,1.);}`,fragmentShader:`uniform float uTime; varying vec3 wp;
+   float wave(vec2 p){return sin(p.x*3.4+p.y*1.7+uTime*1.2)+.55*sin(p.y*5.1-p.x*2.3-uTime*.9)+.27*sin(p.x*11.+p.y*7.+uTime*2.);}
+   void main(){vec2 p=wp.xz;float h=wave(p);float dx=(wave(p+vec2(.035,0.))-h)/.035;float dz=(wave(p+vec2(0.,.035))-h)/.035;vec3 n=normalize(vec3(-dx*.045,1.,-dz*.045));vec3 v=normalize(cameraPosition-wp);float fr=pow(1.-max(dot(n,v),0.),4.);float d=length(p/vec2(12.,8.));vec3 shallow=vec3(.035,.65,.48),deep=vec3(.008,.13,.35);vec3 c=mix(shallow,deep,smoothstep(1.,2.2,d));float caustic=pow(max(0.,sin(p.x*3.+sin(p.y*4.+uTime))+sin(p.y*3.7-uTime*.6)),4.)*.035;c+=caustic*(1.-smoothstep(1.1,1.8,d));c=mix(c,vec3(.32,.57,.78),fr*.65);float spec=pow(max(dot(reflect(-normalize(vec3(-.5,1.,-.4)),n),v),0.),85.);c+=spec*.9;float foam=(1.-smoothstep(.018,.065,abs(d-1.02-.019*sin(uTime*1.5+p.x*.7))))*smoothstep(-.5,.7,h);c=mix(c,vec3(.84,.97,.94),foam);gl_FragColor=vec4(c,1.);\n#include <colorspace_fragment>\n}`});
    const umbrellas=[],poles=[],chairs=[],rocks=[];
    for(const z of [-6.3,6.3])for(const x of [-7,0,7]){umbrellas.push([x,1.55,z,[1.7,.45,1.7]]);poles.push([x,.68,z,[.045,1.4,.045]]);chairs.push([x+.7,.12,z,[.65,.18,1.2],[0,.4,0]]);}
    const shades=batch(new T.ConeGeometry(.5,1,24),'#ffffff',umbrellas);umbrellas.forEach((_,i)=>shades.setColorAt(i,new T.Color(i%2?'#ec7356':'#ffe4a2')));
@@ -176,18 +208,17 @@ export function createEnvironments(scene,sun,hemi,mobile){
    for(let i=0;i<35;i++){const a=random()*6.283;rocks.push([12.5*Math.cos(a),-.27,8.5*Math.sin(a),[.4+random(),.3+random()*.35,.4+random()],[0,random()*6,0]]);}
    batch(new T.IcosahedronGeometry(.5,1),'#a8a399',rocks);
    const island=new T.Mesh(new T.CylinderGeometry(1,1,.25,64),new T.MeshStandardMaterial({color:'#e8ce91',roughness:1}));island.scale.set(12,1,8);island.position.y=-.22;group.add(island);
-   const trunks=[],leaves=[],coconuts=[],foam=[];
+   const trunks=[],leaves=[],coconuts=[],foam=[],palmPlaces=[];
    for(let i=0;i<16;i++){
     const a=i*Math.PI*2/16,x=Math.cos(a)*10.8,z=Math.sin(a)*6.8;
     if(Math.abs(x)<9.2&&Math.abs(z)<5.2)continue;
-    const h=2.5+random()*2;
+    const h=3.8+random()*2; palmPlaces.push([x,z,h,random()*6.28]);
     for(let j=0;j<6;j++)trunks.push([x+j*.07,(j+.5)*h/6,z,[.17,h/6+.02,.17],[0,0,-.15]]);
     for(let j=0;j<7;j++){const b=j*Math.PI*2/7;leaves.push([x+.42+Math.cos(b)*.65,h-.03,z+Math.sin(b)*.65,[.34,.10,1.5],[.20,-b+Math.PI/2,0]]);}
     coconuts.push([x+.42,h-.25,z,[.19,.23,.19]]);
    }
-   batch(new T.CylinderGeometry(.45,.6,1,7),'#957654',trunks);
-   batch(new T.SphereGeometry(.5,14,8),'#388c52',leaves);
-   batch(new T.IcosahedronGeometry(1,0),'#92703d',coconuts);
+   const palmFallback=[batch(new T.CylinderGeometry(.45,.6,1,7),'#957654',trunks),batch(new T.SphereGeometry(.5,14,8),'#388c52',leaves),batch(new T.IcosahedronGeometry(1,0),'#92703d',coconuts)];
+   populate('https://cdn.3dassets.dev/assets/6797/v1/model.glb',palmPlaces,palmFallback,false);
    for(let i=0;i<96;i++){const a=i*Math.PI*2/96;foam.push([12.1*Math.cos(a),-.335,8.1*Math.sin(a),[.66,.012,.12],[0,-a-Math.PI/2,0]]);}
    batch(new T.BoxGeometry(1,1,1),'#d4f5e9',foam,{emissive:'#bde6df',emissiveIntensity:.12});
   }
