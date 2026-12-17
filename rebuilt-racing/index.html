@@ -182,6 +182,8 @@ body:has(#rankings[open]){overflow:hidden}
 #profile.signin{background:var(--gold);color:#101010;border-color:var(--gold);font-weight:800;white-space:nowrap}
 #profile.signin:before{display:none}
 #gLogin{margin:16px 0;min-height:40px}
+
+.sectionTitle{align-items:center}.sectionTitle .infinite{color:var(--gold);font:bold 14px Manrope;padding:6px 10px;border:1px solid #97791d;background:#231f11;border-radius:8px}
 #googleNav{flex:none;line-height:normal;letter-spacing:normal;text-transform:none}
 .nav #profile{max-width:22vw;overflow:hidden;white-space:nowrap}
 @media(max-width:760px){.nav{padding-inline:2vw;gap:5px}.nav #profile{max-width:26vw}.nav .brand svg{width:35px}.nav .brand span{display:none}}
@@ -236,8 +238,7 @@ function axisValue(mask,key){
  if(mask&12)return 0
  return ((key==='KeyA')===!!(mask&131072))?((mask>>12)&31)/31:0
 }
-function makeDrive(r,index,road,slope,length,down,clamp){
- const limit=courses[index].width
+function makeDrive(r,index,road,slope,length,down,clamp,limit=courses[index].width){
  const initial=Math.atan(slope(0))
  Object.assign(r,{heading:initial,travel:initial,view:initial,rate:0,steer:0,
   throttle:0,brake:0,slide:0,roll:0,pitch:0,loss:0,lastHit:-10,impact:0,elapsed:0})
@@ -308,6 +309,11 @@ function makeDrive(r,index,road,slope,length,down,clamp){
 
 // Smooth linked arcs with a straight approach. Phase modulation alternates
 // long sweepers and tight transitions without discontinuities in the tangent.
+const pinePeriod=2640
+function pineLoop(s){
+ const a=2*Math.PI*s/pinePeriod
+ return 22*(1-Math.cos(7*a+.55*Math.sin(2*a)))+6*(1-Math.cos(11*a))
+}
 function makeRoad(index){
  const [radius,frequency,variation,sign]=[
   [32,.020,.55,1],[33,.014,.48,-1],[24,.027,.55,1]
@@ -484,6 +490,7 @@ function pollController(){
   return
  }
  if(page!==2){
+  if(page===0&&hit(3)){ui.querySelector(".infinite")?.click();return}
   if(hit(1)){show(0);return}
   if(hit(0)){ui.querySelector('.go')?.click();return}
   const dir=hit(15)?1:hit(14)?-1:0
@@ -500,8 +507,8 @@ function pollController(){
  if(steer<0&&padBits>=4096)padBits|=1<<17
 }
 document.addEventListener('visibilitychange',()=>{if(document.hidden){clearDrive();if(page===2&&!playback&&!pause.open&&!race?.done)pause.showModal()}})
-function dressTrack(T,world,road,slope,elev,length,index){
- const width=courses[index].width+.4,assets=[]
+function dressTrack(T,world,road,slope,elev,length,index,width=courses[index].width+.4,loop=false){
+ const assets=[]
  function sign(label,bg,fg){
   const c=document.createElement('canvas');c.width=512;c.height=128
   const g=c.getContext('2d');g.fillStyle=bg;g.fillRect(0,0,512,128);g.fillStyle=fg
@@ -523,7 +530,7 @@ function dressTrack(T,world,road,slope,elev,length,index){
   box(x,elev(s)+.53,-s,.11,1.32,.11,post)
   s+=44
  }
- for(let s=0;s<=length;s+=500){
+ for(let s=0;!loop&&s<=length;s+=500){
   if(s+250>length&&s!==length)break
   const start=!s,finish=s===length
   const banner=sign(start?'REBUILT':finish?'FINISH':(s/1000).toFixed(1)+' KM','#14171a','#ffcf22')
@@ -538,7 +545,7 @@ function dressTrack(T,world,road,slope,elev,length,index){
    box(x+width+.65,y+.7,-s,.1,1.4,.1,post)
   }
  }
- if(length%500){
+ if(!loop&&length%500){
   const x=road(length),y=elev(length)
   for(const k of [-1,1])box(x+k*(width+.4),y+2.7,-length,.35,5.7,.35,post)
   box(x,y+5.35,-length,width*2+1,1.25,.35,sign('FINISH','#151515','#ffcf22'))
@@ -627,8 +634,9 @@ addEventListener('keydown',control);addEventListener('keyup',control)
 onblur=()=>{clearDrive();if(!playback&&race?.s&&!pause.open&&!race.done)pause.showModal()}
 function startRace(T,scene,camera,renderer,group){
  const r=race={v:0,s:0,x:0,side:0,yaw:0,score:0,chain:0,done:false}
- const length=Number(maps[index][2])*1000
- const road=makeRoad(index)
+ const loop=endless&&index===2&&!playback,limit=loop?9:courses[index].width
+ const length=loop?pinePeriod+500:Number(maps[index][2])*1000
+ const road=loop?pineLoop:makeRoad(index)
  const slope=s=>(road(s+1)-road(s-1))/2
  const world=new T.Group();scene.add(world)
  scene.fog=new T.FogExp2([0xcadbe8,0xffcc96,0x9db8bb][index],.010)
@@ -639,7 +647,7 @@ function startRace(T,scene,camera,renderer,group){
  const dust=dustTrail(T,world)
  const ranges=[],extras=[]
  let terrain
- const releaseSigns=dressTrack(T,world,road,slope,elev,length,index)
+ const releaseSigns=dressTrack(T,world,road,slope,elev,length,index,limit+.4,loop)
  const height=-new T.Box3().setFromObject(group,true).min.y
  disposeTrack=()=>{
   extras.forEach(o=>o.dispose());releaseSigns();shade.dispose();terrain?.dispose();dust.map.dispose();scene.remove(world);scene.fog=null;world.traverse(o=>{o.geometry?.dispose();o.material?.dispose();if(o.isInstancedMesh)o.dispose()})
@@ -666,7 +674,7 @@ function startRace(T,scene,camera,renderer,group){
  sky.style.background=index===1
   ? 'linear-gradient(#ad646022,#ffba7855 42%,#ffcc96 49%),url(maps.png) center 50% / auto 306vh'
   : 'linear-gradient(#11293744,#a4bcbacc 44%,#9db8bb 50%),url(maps.png) center 99.5% / auto 306vh'
- const w=courses[index].width+.4
+ const w=limit+.4
  ribbon(-150,150,-.04,[0xc4cdd3,0xc57946,0x475f46][index])
  terrain=asphalt(T,index===2)
  ribbon(-w,w,0,new T.MeshBasicMaterial({map:terrain,side:T.DoubleSide}))
@@ -706,14 +714,16 @@ function startRace(T,scene,camera,renderer,group){
  }else{
   const pine=pineStand(T);extras.push(pine.material.map)
   instances(pine.geometry,pine.material,Math.ceil(length/1.25)+60,(o,i,k)=>{
-   const s=Math.floor(i/2)*2.5+Math.sin(i*54)*2,h=11+4*Math.sin(i*76)+4*Math.cos(s*.056)**2
+   const base=Math.floor(i/2)*2.5;if(loop)i%=2112
+   const s=base+Math.sin(i*54)*2,h=11+4*Math.sin(i*76)+4*Math.cos((loop?s%pinePeriod:s)*.056)**2
    o.position.set(road(s)+k*(w+5+10*(1+Math.sin(i*13.73))),h*.49,-s)
    o.scale.setScalar(h);o.rotation.y=i*1.34
   })
  }
  // Uneven shoulders outside the collision boundary.
  instances(new T.IcosahedronGeometry(1,0),index===1?0xb06139:0x42534a,Math.ceil(length/1.65),(o,i,k)=>{
-  const s=Math.floor(i/2)*3.3,h=.4+1.5*Math.cos(i*67)**2
+  const s=Math.floor(i/2)*3.3;if(loop)i%=1600
+  const h=.4+1.5*Math.cos(i*67)**2
   o.position.set(road(s)+k*(w+3.8+2*Math.sin(i*32)),.05,-s)
   o.scale.set(1.55,h,2.5);o.rotation.y=i
  })
@@ -729,13 +739,27 @@ function startRace(T,scene,camera,renderer,group){
  world.add(shadow)
  touchControls()
  const down=k=>axisValue(playback?playback.mask:readDrive(),k)
- beginRun();const step=makeDrive(r,index,road,slope,length,down,clamp)
+ let meters=0,previous=0,delay=0
+ const init=()=>makeDrive(r,index,road,slope,length,down,clamp,limit)
+ if(!loop)beginRun();let step=init()
+ if(loop)ui.querySelector('header em').textContent='Pine Ridge ∞'
  let accumulator=0,quality=1,samples=0,frameTime=0
  r.frame=dt=>{
   if(r.done||playback?.paused)return
   if(pause.open){clearDrive();return}
+  if(delay>0){delay-=dt;return}
   accumulator+=dt
-  while(accumulator>=1/120&&!r.done){if(!nextInput()){r.done=true;break}const before=r.score;step(1/120);capture(before);accumulator-=1/120}
+  while(accumulator>=1/120&&!r.done){if(!nextInput()){r.done=true;break}const before=r.score;step(1/120);capture(before);accumulator-=1/120
+   if(loop){
+    meters+=r.v/120
+    if(r.s>=pinePeriod+120)r.s-=pinePeriod
+    if(r.impact){
+     previous=Math.floor(meters);meters=accumulator=0;delay=.85
+     Object.assign(r,{s:0,v:0,x:0,side:0,yaw:0,score:0,chain:0,done:false})
+     step=init();break
+    }
+   }
+  }
   t=r.elapsed
   const a=innerWidth/innerHeight
   if(dt>0&&r.v>0){
@@ -778,10 +802,10 @@ function startRace(T,scene,camera,renderer,group){
   points.textContent=Math.floor(r.score).toLocaleString('en-US')
   mult.textContent='×'+scoreFactor(index,r.chain)
   clock.textContent=Math.floor(t/60)+':'+(t%60).toFixed(2).padStart(5,'0')
-  distanceLeft.textContent=Math.ceil(length-s)+' m left'
+  distanceLeft.textContent=loop?Math.floor(meters)+" m driven":Math.ceil(length-s)+' m left'
   route.setAttribute('d',Array.from({length:32},(_,i)=>(i?'L':'M')+(50+(road(s+i*4)-x)*.92)+' '+(68-i*2.5)).join(' '))
   hint.classList.toggle('crash',t-r.lastHit<.8)
-  hint.textContent=r.done?'Finish · '+points.textContent+' pts':!s?(padConnected?'RT to accelerate':'Hold GO or ↑ to drive'):t-r.lastHit<.8?(r.loss?'Impact −'+r.loss+' pts':'Impact'):r.chain?'Drifting':Math.abs(r.x)>courses[index].width-.1?'Guardrail':''
+  hint.textContent=delay>0?'Hit · '+previous+' m · Restarting':r.done?'Finish · '+points.textContent+' pts':!s?(padConnected?'RT to accelerate':'Hold GO or ↑ to drive'):t-r.lastHit<.8?(r.loss?'Impact −'+r.loss+' pts':'Impact'):r.chain?'Drifting':Math.abs(r.x)>limit-.1?'Guardrail':''
   if(r.done&&playback){hint.innerHTML='Replay finished<br><button onclick="endReplay()">Leaderboard</button>';ui.querySelector('.controls').hidden=true;return}
   if(r.done){clearDrive();hint.innerHTML+='<br><button onclick="show(2)">Race again</button>'}
  }
@@ -921,10 +945,10 @@ function mountGoogle(slot){
  googleLoader.then(()=>{
   if(!slot.isConnected)return
   slot.textContent=''
-  if(!nonce)nonce=crypto.randomUUID()
-  google.accounts.id.initialize({client_id:googleClient,nonce,callback:googleDriver})
+  if(!nonce){nonce=crypto.randomUUID()
+  google.accounts.id.initialize({client_id:googleClient,nonce,callback:googleDriver})}
   google.accounts.id.renderButton(slot,nav?(matchMedia('(max-width:760px)').matches?{type:'icon',size:'large'}:{type:'standard',text:'signin_with',theme:'outline',size:'large'}):{theme:'filled_black',size:'large',width:Math.min(320,slot.clientWidth)})
- }).catch(()=>{slot.textContent=nav?'':'Google unavailable. Use a local profile.';delete slot.dataset.loading;googleLoader=null})
+ }).catch(()=>{if(nav)slot.innerHTML='<button onclick="profile()">Google</button>';else slot.textContent='Google unavailable. Use a local profile.';delete slot.dataset.loading;googleLoader=null})
 }
 async function googleDriver({credential}){
  try{
@@ -1080,12 +1104,14 @@ const cup='<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#
 function nav(){
  return `<header class=nav><button class=brand onclick="show(0)" aria-label="Rebuilt Racing home">${icon}<span>Rebuilt Racing</span></button><button id=ranks onclick="board()">${cup}Leaderboard</button><button id=profile onclick="driver.name&&!driver.guest?show(4):profile()">Sign in</button><div id=googleNav aria-label="Sign in with Google"></div></header>`
 }
+let endless=false
 function lobby(p){
+ if(p===0)endless=false
  if(p===4)return nav()+'<section class=wrap id=account></section><footer><button onclick="show(0)">Back</button></footer>'
  if(p===3)return nav()+`<section class=wrap><h2>Select robot</h2><div class=garage><div><div class=grid>${fleet.map((r,i)=>`<button onclick="choose(${i})">${r.id}</button>`).join('')}</div><strong id=robotName></strong><small id=statusLine></small></div><div id=viewer></div></div></section>
- <footer><button onclick="show(0)">Back</button><span>${maps[index][0]} · ${courses[index].level} · ×${courses[index].bonus}</span><button class=go onclick="show(2)">Start run</button></footer>`
+ <footer><button onclick="show(0)">Back</button><span>${endless?'Pine Ridge · Easy endless · Any hit restarts':maps[index][0]+' · '+courses[index].level+' · ×'+courses[index].bonus}</span><button class=go onclick="show(2)">Start run</button></footer>`
  return nav()+`<section class=wrap><h1>Rebuilt Racing</h1>
- <div class=sectionTitle>Select course <span>Downhill drift</span></div>
+ <div class=sectionTitle>Select course <button class=infinite onclick="select(2);endless=true;show(3)">∞ Pine Ridge · Endless</button></div>
  <div class=cards>${[1,0,2].map(i=>`<button class=card data-map="${i}" aria-pressed="${index===i}" style="--offset:${1-i}" onclick="select(${i})"><div class=photo><b>${courses[i].level}</b><i>×${courses[i].bonus}</i></div><div class=desc><strong>${maps[i][0]}</strong><span>${courses[i].info}</span><div class=meta>${maps[i][2]} km &nbsp; · &nbsp; ${maps[i][3]} turns</div></div></button>`).join('')}</div>
  <div class=rules><b>Drift multiplier</b><span>Each full second of drifting adds 1× to your streak, up to 5×. The course bonus multiplies that score.</span></div></section>
  <footer><span id=details></span><button class=go onclick="show(3)">Select robot &nbsp; →</button></footer>`
