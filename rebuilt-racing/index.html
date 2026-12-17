@@ -1,0 +1,661 @@
+<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><meta name="application-name" content="Rebuilt Racing"><meta name="description" content="Choose a competition robot and drift three mountain courses in Rebuilt Racing."><title>Rebuilt Racing • Downhill Drift</title>
+<style>
+*{box-sizing:border-box}body{isolation:isolate;margin:0;background:#101724;color:white;font:800 13px Arial,sans-serif;letter-spacing:.12em;text-transform:uppercase;--gold:#ffce26;}
+#land{position:fixed;inset:0;--w:max(103vw,309dvh);background-image:url(maps.png);background-position:68% calc(50% + var(--offset)*var(--w)/3);background-size:var(--w) auto;z-index:-1}
+main{min-height:100dvh;display:flex;flex-direction:column;justify-content:space-between;padding:5vh 6vw;background:linear-gradient(90deg,#070e1bea,transparent 78%),linear-gradient(#080e2066,transparent 30%,#06102212 65%,#070d19df)}
+header,footer,.row{display:flex;align-items:center;justify-content:space-between;gap:16px}
+.logo{display:flex;align-items:center;gap:12px;font:bold italic 19px Arial;letter-spacing:-.6px}
+.mark{display:inline-block;width:34px;height:21px;transform:skew(-25deg);background:repeating-linear-gradient(90deg,var(--gold) 0 8px,transparent 8px 12px)}
+small{font:bold 12px monospace;letter-spacing:.13em}em{color:var(--gold);font-style:normal}
+h1,h2{font:1000 clamp(54px,min(12vw,18vh),185px)/.86 Arial;letter-spacing:-.075em;margin:22px 0 38px;transform:skew(-12deg);width:max-content;-webkit-text-stroke:.026em}
+h2{font-size:clamp(32px,6vw,80px)}
+button{color:white;background:#111928bd;border:1px solid #ffffff54;padding:16px 22px;cursor:pointer;font:inherit;letter-spacing:inherit;text-transform:inherit;transition:.18s}
+button:hover,button:focus-visible{background:#fff;color:#111;outline:2px solid white}
+.go{background:var(--gold);color:#101520;display:flex;justify-content:space-between;align-items:center;gap:40px;font:bold italic 19px Arial;letter-spacing:-.03em;min-width:235px;clip-path:polygon(6% 0,100% 0,94% 100%,0 100%);padding:16px 32px;border:none}
+.go b{font-size:24px;line-height:1}
+footer{border-top:1px solid #ffffff45;padding-top:20px}
+section{animation:enter .3s ease-out;margin:26px 0}
+@keyframes enter{from{opacity:0;transform:translateY(10px)}}
+.cards{display:grid;grid-template-columns:repeat(3,1fr);gap:2vw}
+.card{position:relative;overflow:hidden;isolation:isolate;display:flex;flex-direction:column;align-items:start;justify-content:space-between;text-align:left;height:clamp(180px,36vh,420px);padding:20px;background:#141923;color:white}
+.card:before{content:'';position:absolute;inset:0;z-index:-1;background:linear-gradient(#0006,transparent 40%,#030916fc),url(maps.png) 68% calc(50% + var(--offset)*-49.75%) /auto 303%}
+.card:hover,.card:focus-visible{color:white;transform:translateY(-4px)}
+.card[aria-pressed=true]{outline:3px solid var(--gold);border-color:transparent}
+.card small{background:#0c1121;padding:6px 9px}
+.card[aria-pressed=true] small{background:var(--gold);color:black}
+strong{display:block;font:900 italic clamp(20px,2.4vw,44px) Arial;letter-spacing:-.05em;margin-bottom:6px}
+.hud{background:linear-gradient(#091324aa,transparent 33%,transparent 68%,#050c1f77);text-shadow:0 2px 6px #0009;padding:4vw}
+.hud header{align-items:start}
+.score{position:absolute;top:15%;left:50%;transform:translateX(-50%);text-align:center;white-space:nowrap}
+.score strong{font-size:clamp(36px,5vw,75px)}
+.dial{width:clamp(116px,19vw,210px);aspect-ratio:1;border-radius:50%;background:#061023a6;border:2px solid #fff5;position:relative;display:grid;place-content:center;text-align:center}
+.dial svg{position:absolute;width:100%;height:100%;left:0;top:0}
+.dial strong{font-size:clamp(34px,5vw,65px);margin:0}
+dialog{color:white;background:#0d1626f5;border:1px solid #fff3;padding:32px}dialog::backdrop{background:#02081abb;backdrop-filter:blur(6px)}dialog button{width:100%;margin-top:12px}
+@media(max-width:720px){small{font-size:10px}.cards{grid-template-columns:1fr;gap:12px}.card{height:16dvh;min-height:100px;padding:12px}.card:before{background-size:auto,max(102vw,50dvh,315px) auto;background-position:center,68% calc(50% + var(--offset)*max(34vw,16.667dvh,105px))}footer{flex-wrap:wrap}.go{font-size:16px;min-width:200px}h1{font-size:16vw}.logo{font-size:16px}.hud header{font-size:10px}.score{top:21%}.hud .row{gap:6px}.hud button{padding:12px}.hud .row small{font-size:8px}}
+
+#viewer{width:min(50vw,47vh);aspect-ratio:1;position:relative;touch-action:none;cursor:grab;margin:auto}
+#viewer:before{content:'';position:absolute;inset:65% 8% 6%;background:radial-gradient(ellipse,#000b,transparent 69%)}
+canvas{position:absolute;width:100%;height:100%}
+.garage{display:flex;align-items:center;gap:4vw}
+.garage h2{margin:12px 0}
+.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin:16px 0}
+.grid button{padding:14px 1vw}
+.grid [aria-pressed=true]{background:var(--gold);color:#111}
+.hud #viewer{position:absolute;bottom:9%;left:50%;transform:translateX(-50%);width:min(34vw,37vh);pointer-events:none}
+.hud .row{z-index:1}
+@media(max-width:720px){.garage{flex-direction:column-reverse;gap:4px;margin:10px 0}.grid button{padding:11px}.garage #viewer{width:min(64vw,31vh)}.hud #viewer{width:56vw;bottom:23%}}
+
+.hud{position:fixed;inset:0;padding:3vmin 4vw 14vh;touch-action:none;user-select:none;overflow:hidden}
+.hud #viewer{position:absolute;inset:0;width:100%;height:100%;transform:none;z-index:0}
+.hud #viewer:before{display:none}
+.hud canvas{width:100%;height:100%}
+.hud header,.controls,#hint{z-index:2}
+.hud .dial{width:clamp(80px,16vmin,158px)}
+.hud .dial strong{font-size:5vmin}
+.hud .score{top:10%}
+#hint{position:absolute;top:30%;left:50%;transform:translateX(-50%);color:var(--gold);font:bold italic clamp(14px,3vmin,26px) Arial;white-space:nowrap;text-shadow:1px 2px 4px black}
+.controls{display:flex;gap:1vw;position:absolute;bottom:2.5vh;left:3vw;right:3vw}
+.controls button{padding:0;height:clamp(40px,9vh,70px);width:min(17vw,112px);touch-action:none;border-radius:8px;font-size:clamp(10px,2.5vw,16px)}
+.controls button:nth-child(3){margin-left:auto}
+.controls button:last-child,.controls button:active{background:var(--gold);color:black}
+#distanceLeft{position:absolute;top:12vh;left:4vw}
+@media(min-width:1250px){.controls:after{content:"WASD / ARROWS   •   STEER AT SPEED TO DRIFT   •   R RESTART";position:absolute;left:24%;top:45%;font: bold 12px monospace}}
+@media(max-height:510px){.hud{padding-bottom:18vh}.hud .score{top:3%}.hud .score strong{font-size:24px}}
+#profile{max-width:43vw;overflow:hidden;text-overflow:ellipsis}
+#online{width:min(94vw,490px);max-height:90dvh;padding:24px;letter-spacing:.06em}
+#online .row{gap:8px}#online .row strong{font-size:26px;overflow-wrap:anywhere}
+#online .row button[aria-label]{width:42px;margin:0;padding:8px;font-size:20px}
+#online label{display:block;margin:17px 0 5px;font:700 12px monospace;color:#ccd3dd}
+#online input,#online select{display:block;width:100%;margin:6px 0;background:#17243b;color:white;padding:12px;border:1px solid #ffffff50;font-size:16px}
+#online p{font:14px/1.45 Arial;letter-spacing:0;text-transform:none;color:#c8cfdb}
+#online .gold{background:var(--gold);color:#111}#online button{padding:13px 8px;font-size:12px}
+#online [role=alert]{color:#ffa07b}#standings{max-height:42vh;overflow:auto}
+.rank{display:grid;grid-template-columns:26px 1fr auto;gap:6px;padding:14px 4px;border-top:1px solid #fff3;font-size:13px;text-transform:none;letter-spacing:0}
+.rank span{overflow-wrap:anywhere}.mine{background:#ffce261c}
+#ranks{margin-top:15px;background:#0e1727cf}
+@font-face{font-family:Anton;src:url(anton.ttf)}@font-face{font-family:Manrope;src:url(manrope.ttf)}
+:root{color-scheme:dark;--paper:#edeae5;--panel:#171717;--line:#303030}
+body{background:#0b0d10;color:var(--paper);font:16px Manrope,sans-serif;letter-spacing:0;text-transform:none;--gold:#ffcf22}
+#land{display:none}
+main:not(.hud){background:#0b0d10;padding:0 0 108px;display:block}
+button,dialog,#online select,#online input{background:var(--panel);border:1px solid #363636;border-radius:10px;color:var(--paper);font:15px Manrope;letter-spacing:0;text-transform:none}
+button{padding:12px 18px}button:hover,button:focus-visible{outline:none;border-color:#bbb;color:white;background:#262626}
+button:focus-visible{outline:2px solid #ffc929}
+.nav,footer{padding:15px 5vw;gap:12px}
+.nav button{height:44px;display:flex;align-items:center;gap:10px}
+.nav .brand{padding:0;background:none;border:none;margin-right:auto;font:21px Anton;text-transform:uppercase}
+#ranks{margin:0;background:#191816;border-color:#574b23}
+#profile:before{content:attr(data-letter);font:18px Anton;background:var(--gold);color:#111;border-radius:7px;min-width:30px;padding:4px 0}
+.wrap{width:min(90vw,1150px);margin:0 auto}
+h1,h2{font:normal clamp(43px,5vw,68px)/1.12 Anton;letter-spacing:-.025em;text-align:center;margin:2vh auto 5vh;transform:none;text-transform:uppercase;-webkit-text-stroke:0}
+strong,#online strong,.hud strong{font:normal 32px Anton;letter-spacing:0;text-transform:uppercase}
+.sectionTitle,.meta,.desc span,.rules span,.identity span,.stats span,.wrap p,#statusLine,footer span{color:#aaa;font:15px Manrope;letter-spacing:0}
+.sectionTitle{display:flex;justify-content:space-between;margin-bottom:12px}
+.cards{gap:16px}
+.card,.card:hover{display:block;padding:0;background:var(--panel);border-radius:15px;height:auto;min-height:0;transform:none;outline:none;border:1px solid var(--line)}
+.card:before{display:none}
+.card[aria-pressed=true]{outline:2px solid var(--gold);outline-offset:1px}
+.photo{height:clamp(155px,24vh,265px);display:flex;justify-content:space-between;align-items:start;padding:14px;background:linear-gradient(#0004,transparent 45%),url(maps.png) 68% calc(50% + var(--offset)*-49.75%) / auto 303%}
+.photo b,.photo i{background:#0b0d10ec;padding:5px 11px;border-radius:7px;font:17px Anton;text-transform:uppercase}
+.photo i{color:var(--gold)}
+.desc{padding:18px}.meta{border-top:1px solid var(--line);margin-top:15px;padding-top:12px}
+.rules{display:flex;gap:16px;align-items:center;margin-top:22px}.rules b{white-space:nowrap}
+footer{background:#0b0d10;position:fixed;inset:auto 0 0;border-top:1px solid #242527;z-index:4}
+footer button,.go,.tabs button,.grid button,#online .row button,.controls button{font:normal 18px Anton;text-transform:uppercase;letter-spacing:0}
+footer button,.go{min-width:min(22vw,260px);padding:16px;justify-content:center;clip-path:none}
+.go{background:var(--gold);color:#111}.go:hover{background:#ffe176;color:#111}
+.garage{justify-content:center;background:radial-gradient(ellipse at 72% 40%,#333,#161616 55%);border:1px solid var(--line);border-radius:16px;padding:24px}
+.garage #viewer{margin:0}.grid{gap:9px}.grid button{min-width:70px;font-size:22px}
+.identity,.tabs,.stats,.panels{display:flex;gap:14px}
+.identity{align-items:center}.identity b{padding:15px 0;width:76px;background:var(--gold);border-radius:13px;text-align:center;font:36px Anton;color:black}.identity strong{font:30px Manrope;text-transform:none}.identity button{margin-left:auto}
+.tabs,.stats>div,article{border-radius:13px;background:#171717;border:1px solid #2d2d2d}
+.tabs{width:fit-content;padding:5px;margin:28px 0;gap:2px}
+.tabs button{border:0;color:#aaa}.tabs [aria-pressed=true],#online .gold{color:#101010;background:var(--paper)}
+.stats{display:grid;grid-template-columns:repeat(5,1fr)}
+.stats>div{padding:18px}.stats strong{font-size:clamp(26px,3vw,45px);margin:8px 0 0}
+.panels>div{flex:1}.panels p{margin:20px 0 10px}article{padding:7px}article p{padding:8px}
+.rank{padding:14px;background:#0b0d10;border:0;border-radius:10px;margin:4px 0;align-items:center;font-size:15px}
+.rank b{font:20px Anton}.rank em{color:#858585}
+#online p,#online label{font-family:Manrope;color:#bbb}
+.hud .score strong{font-size:clamp(36px,5vw,68px)}
+@media(max-width:760px){
+.nav{gap:6px}.nav button{padding:7px;font-size:12px;gap:4px}.brand span,#ranks svg{display:none}.brand svg{width:49px}
+h1,h2{margin:12px auto 25px}.cards{grid-template-columns:1fr;gap:12px}
+.card,.card:hover{display:grid;grid-template-columns:41% 59%;width:100%}
+.photo{height:100%;min-height:119px;padding:6px}.photo b,.photo i{font-size:14px;padding:4px 6px}
+.desc{padding:10px}.desc strong{font-size:23px}.desc span,.meta,.rules span,footer span,.stats span{font-size:12px}.meta{margin-top:6px;padding-top:6px}
+.rules{display:grid;gap:5px;font-size:14px}.go,footer button{min-width:0;font-size:16px;padding:13px 16px;white-space:nowrap}
+.garage{flex-direction:column-reverse;padding:12px}.grid button{min-width:0}.grid{margin:8px auto}
+.stats{grid-template-columns:repeat(2,1fr);gap:8px}.stats>div{padding:12px}.tabs button{font-size:14px;padding:8px}.panels{display:block}.identity strong{font-size:20px;overflow-wrap:anywhere}.identity b{min-width:48px;width:48px;padding:7px 0;font-size:26px}.identity button{padding:10px}.wrap{width:92vw}
+}
+</style>
+<div id=land></div><main id=screen></main>
+<dialog id=pause><strong>Paused</strong><button class=go onclick="pause.close()">Resume <b>»</b></button><button onclick="board()">Leaderboard</button><button onclick="show(2)">Restart</button><button onclick="show(3)">Change robot</button><button onclick="show(0)">Select map</button><button onclick="show(0)">Main menu</button></dialog>
+<script type="importmap">{"imports":{"three":"./three.module.js"}}</script><script>
+const maps=[['Alpine Pass','Alps','4.8','30','M46 105 Q30 80 55 72 T55 49 C-8 26 102 40 71 -5'],['Red Canyon','Arizona','6.2','27','M46 105 Q70 76 49 62 C-5 38 97 70 71 34 S33 30 49 -5'],['Pine Ridge','Cascades','3.5','29','M46 105 Q20 75 53 60 T60 30 L30 -5']]
+const ui=document.querySelector('main'), logo='<div class=logo><i class=mark></i>REBUILT RACING</div>'
+let index=0,page=0,t=0,last=0
+function select(i){
+ index=i;land.style.setProperty('--offset',1-i)
+ document.querySelectorAll('.card').forEach((b,j)=>b.setAttribute('aria-pressed',Number(b.dataset.map)===i))
+ if(page===0) details.textContent=maps[i][0]+' · '+courses[i].level+' · ×'+courses[i].bonus
+}
+function show(p){
+ saveRun();recording=null;resetRace();pause.close();page=p;t=0;ui.className=p===2?'hud':''
+ const [name,region,km,turns,path]=maps[index]
+ ui.innerHTML=p!==2?lobby(p):
+ `<header><div><em>${name}</em><br><br><small>Team ${fleet[bot].id}</small></div><div class=row><span id=clock></span><button aria-label="Pause" onclick="pause.showModal()">❚❚</button></div></header>
+ <div id=viewer></div><div id=hint>Loading…</div>
+<div class=controls><button data-key=KeyA>◀</button><button data-key=KeyD>▶</button><button data-key=KeyS>Brake</button><button data-key=KeyW>Go</button></div>
+<div class=score><small>DRIFT</small><strong><span id=points></span> <em id=mult>×1</em></strong></div>
+ <div class=row><div class=dial style="overflow:hidden"><svg viewBox="0 0 100 100"><path id=route d="${path}" stroke="white" stroke-width="4" fill="none"/><path d="M50 51 L40 73 50 69 60 73Z" fill="#ffce26" stroke="#362500"/></svg></div>
+ <small id=distanceLeft></small><div class=dial><svg viewBox="0 0 100 100"><g transform="rotate(140 50 50)" stroke-width="4" fill="none"><circle cx="50" cy="50" r="45" stroke="#fff5" stroke-dasharray="204 300"/><circle id=arc cx="50" cy="50" r="45" stroke="#ffcb25"/></g></svg><strong id=speed></strong><small>km/h</small></div></div>`
+ select(index);accountLabel()
+ if(p===2||p===3)choose(bot);else serial++;if(p===4)stats()
+}
+function tick(now){
+ if(page===2)race?.frame(Math.min(.12,(now-last)/1000))
+ last=now;requestAnimationFrame(tick)
+}
+onkeydown=e=>{if(pause.open||pop.open)return
+ if(e.key==='Escape'){if(page===2){e.preventDefault();pause.showModal()}else show(0)}
+ if(page===0&&['ArrowLeft','ArrowRight'].includes(e.key))select((index+(e.key==='ArrowLeft'?2:1))%3)
+}
+// World headings measured clockwise from -Z. Travel and chassis angles
+// separate when the tires reach the combined acceleration limit.
+const courses=[
+ {level:'Sport',bonus:1.5,width:8.1,info:'Linked gravel bends'},
+ {level:'Easy',bonus:1,width:10.6,info:'Wide, sweeping turns'},
+ {level:'Expert',bonus:2,width:6.75,info:'Tight turns on wet pavement'}
+]
+function scoreFactor(index,seconds){return courses[index].bonus*Math.min(5,1+Math.floor(seconds))}
+function makeDrive(r,index,road,slope,length,down,clamp){
+ const limit=courses[index].width
+ const initial=Math.atan(slope(0))
+ Object.assign(r,{heading:initial,travel:initial,view:initial,rate:0,steer:0,
+  throttle:0,brake:0,slide:0,roll:0,pitch:0,impact:0,elapsed:0})
+ const follow=(a,b,k,h)=>a+(b-a)*(-Math.expm1(-k*h))
+ const grip=[.98,1.07,.86][index]*9.81
+ return function step(h){
+  const input=down('KeyD')-down('KeyA'),speed=r.v
+
+  r.steer=follow(r.steer,input,input?7:17,h)
+  r.brake=follow(r.brake,down('KeyS'),18,h)
+  r.throttle=follow(r.throttle,down('KeyW')*(1-down('KeyS')),9,h)
+
+  const slip=r.heading-r.travel
+  // Rolling resistance, variable downhill grade, motor power and aero drag.
+  const grade=index===0 ? .069+.024*Math.sin(r.s/85):.036+.021*Math.sin(r.s/85)
+  const drive=r.throttle*Math.min(7.2,102/Math.max(speed,1))*clamp((31-speed)/6,0,1)
+  const longitudinal=clamp(drive-r.brake*11,-grip,grip)
+  const drag=(index===0 ? .79:.49)+.00225*speed*speed+Math.abs(Math.sin(slip))*speed*.29
+  const scrub=clamp((Math.abs(r.x)-(limit-.45))/.45,0,1)*(1.8+.033*speed*speed)
+  const accel=longitudinal+9.81*grade-drag-scrub
+  r.v=Math.max(0,speed+h*accel)
+  if(r.v<.035&&r.throttle<.09)r.v=0
+  r.impact*=Math.exp(-9*h)
+  r.pitch=follow(r.pitch,-accel*.004*Math.min(1,r.v),8,h)
+  if(!r.v){r.rate=r.side=r.chain=r.slide=0;r.heading=r.travel;r.roll*=Math.exp(-9*h);return}
+  r.elapsed+=h
+  // Steering only changes world-space travel. The route has no influence
+  // on direction until the chassis actually touches a barrier.
+  const steer=Math.abs(r.steer)
+  const counter=r.steer*slip<-.09
+  const load=clamp((steer-.72)/.28,0,1)*clamp((speed-8)/5,0,1)
+  r.slide=follow(r.slide,counter?0:load,load>r.slide?6:6.5,h)
+  const traction=grip*(1-.15*r.slide)*(1-.19*(longitudinal/grip)**2)
+  const lateral=r.steer*traction*Math.min(1,speed*speed/65)
+  r.travel=clamp(r.travel+h*lateral/Math.max(speed,.1),-1.32,1.32)
+  // Chassis rotates ahead of travel during a sustained hard turn.
+  const lead=(.05*r.steer+.51*r.slide*Math.sign(r.steer))*Math.min(1,speed/7)
+  const goal=r.travel+lead
+  r.rate=follow(r.rate,clamp((goal-r.heading)*12,-1.9,1.9),19,h)
+  r.heading+=r.rate*h
+  r.roll=follow(r.roll,-clamp(lateral,-12,12)*.005,9,h)
+  const worldX=road(r.s)+r.x+Math.sin(r.travel)*r.v*h
+  r.s=Math.min(length,r.s+Math.cos(r.travel)*r.v*h)
+  r.x=worldX-road(r.s)
+  const axis=Math.atan(slope(r.s))
+  if(Math.abs(r.x)>limit){
+   const sign=Math.sign(r.x),normal=Math.max(0,sign*Math.sin(r.travel-axis)*r.v)
+   r.x=sign*(limit-.005)
+   const parallel=Math.max(0,r.v*Math.cos(r.travel-axis)-normal*.42-2.4)
+   r.v=Math.hypot(parallel,.16*normal)
+   r.travel=axis-sign*Math.min(.48,.09+Math.atan2(.16*normal,Math.max(.5,parallel)))
+   r.side=r.v*Math.sin(r.travel-axis);r.slide=0;r.heading=axis-sign*.045;r.rate=-sign*.12
+   r.chain=0;r.impact=Math.min(1,normal/8)
+  }
+  r.side=r.v*Math.sin(r.travel-axis)
+  r.yaw=r.heading-axis
+  r.view=follow(r.view,r.travel+slip*.12,6,h)
+  if(r.slide>.52&&Math.abs(slip)>.125&&r.v>6&&Math.abs(r.x)<limit-.12){
+   r.chain+=h;r.score+=h*r.v*Math.abs(slip)*24*scoreFactor(index,r.chain)
+  }else r.chain=0
+  r.done=r.s>=length
+ }
+}
+
+// Smooth linked arcs with a straight approach. Phase modulation alternates
+// long sweepers and tight transitions without discontinuities in the tangent.
+function makeRoad(index){
+ const [radius,frequency,variation,sign]=[
+  [32,.020,.55,1],[33,.014,.48,-1],[24,.027,.55,1]
+ ][index]
+ return s=>{
+  const u=Math.max(0,s-32)*frequency
+  const phase=u+variation*Math.sin(.54*u)
+  return sign*radius*(1-Math.cos(phase))
+ }
+}
+if(typeof module!=="undefined")module.exports={makeDrive,makeRoad}
+function buildPass(T,world,road,length,elev){
+ const c=document.createElement('canvas');c.width=c.height=512
+ const ctx=c.getContext('2d'),pixels=ctx.createImageData(512,512)
+ let seed=821
+ const random=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296)
+ for(let i=0;i<pixels.data.length;i+=4){
+  let x=i/4%512,y=Math.floor(i/2048)
+  const grain=202+75*(random()-.5)+35*(random()-.5)+10*Math.sin(x*.049+Math.cos(y*.02454))+8*Math.sin(y*.098+x*.061)
+  pixels.data.set([grain,grain,grain,255],i)
+ }
+ ctx.putImageData(pixels,0,0)
+ for(let j=0;j<5000;j++){
+  ctx.fillStyle=random()<.5?'#ffffff66':'#342d2466'
+  ctx.fillRect(random()*512,random()*512,random()*4,random()*3)
+ }
+ const map=new T.CanvasTexture(c);map.wrapS=map.wrapT=T.RepeatWrapping;map.anisotropy=4
+ const material=new T.MeshStandardMaterial({map,vertexColors:true,side:T.DoubleSide,roughness:1})
+ const side=[0,2.4,3.7,5.2,6.9,7.7,8.2,8.65,9,9.6,10.5,12,14,16,19,23,27,32,38,45,54,66,81,100,130]
+ const cols=side.slice(1).reverse().map(n=>-n).concat(side),n=cols.length
+ for(let start=-48;start<length+80;start+=96){
+  const pos=[],colors=[],uv=[],faces=[]
+  for(let j=0;j<=64;j++){
+   const s=start+j*1.5
+   for(let k=0;k<n;k++){
+    const d=cols[k],a=Math.abs(d),u=Math.max(0,a-8.4)
+    const rough=Math.sin(s*.46+d*.57)+.43*Math.sin(1.8*s-d*2.3)+.22*Math.cos(9*d+s*4)
+    const cliff=.53+.42*Math.sin(s*.021)+.26*Math.sin(s*.071+d*.071)
+    const rise=d<0?cliff+.12:.18*Math.sin(s*.027)-.33
+    const z=u*(rise+.13*Math.sin(s*.18+d*.16)) + Math.min(1,u*.25)*rough*(d<0?1.14:.54)
+    const bank=Math.max(0,1-Math.abs(a-8.95)*1.5)*(.27+.09*rough)
+    pos.push(road(s)+d,elev(s)+z+bank,-s)
+    const snow=z>10+4*Math.sin(s*.1)+rough*3
+    const color=new T.Color(a<7.6?0x81776d:a<8.4?0x9d8c79:snow?0xfffdfa:z>4?0x998775:0xc1ad94)
+    color.multiplyScalar((a<8?.88+.065*rough:1+.17*rough)*(1+.08*Math.sin(s*.13+d*.54)))
+    colors.push(color.r,color.g,color.b)
+    uv.push(d/9,s/9)
+    if(j&&k){const i=j*n+k;faces.push(i-n-1,i-n,i,i-n-1,i,i-1)}
+   }
+  }
+  const g=new T.BufferGeometry()
+  for(const [key,array,size] of [['position',pos,3],['color',colors,3],['uv',uv,2]])g.setAttribute(key,new T.Float32BufferAttribute(array,size))
+  g.setIndex(faces);g.computeVertexNormals();world.add(new T.Mesh(g,material))
+ }
+ // Loose rock along the gravel shoulders, clear of the driving line.
+ const gravel=new T.InstancedMesh(new T.DodecahedronGeometry(1),new T.MeshStandardMaterial({flatShading:true}),Math.floor(length*1.5))
+ const pebble=new T.Object3D()
+ for(let i=0;i<gravel.count;i++){
+  const s=random()*length,w=.04+random()**3*.27
+  pebble.position.set(road(s)+(i%2?1:-1)*(8.46+random()*.82),elev(s)+.11,-s)
+  pebble.rotation.set(random(),random()*6,random())
+  pebble.scale.set(w*1.4,w*.74,w);pebble.updateMatrix()
+  gravel.setMatrixAt(i,pebble.matrix)
+  gravel.setColorAt(i,new T.Color(0x887666).multiplyScalar(.5+random()*.65))
+ }
+ world.add(gravel)
+ return map
+}
+function dustTrail(T,world){
+ const c=document.createElement('canvas');c.width=c.height=128
+ const ctx=c.getContext('2d')
+ for(let i=0;i<42;i++){
+  const x=32+Math.random()*64,y=32+Math.random()*64
+  const g=ctx.createRadialGradient(x,y,0,x,y,30)
+  g.addColorStop(0,'#fffefa66');g.addColorStop(1,'#fffefa00')
+  ctx.fillStyle=g;ctx.fillRect(0,0,128,128)
+ }
+ const map=new T.CanvasTexture(c)
+ const pool=Array.from({length:56},()=>{
+  const p=new T.Sprite(new T.SpriteMaterial({map,transparent:true,depthWrite:false,color:0xf2ebe2}))
+  world.add(p);p.visible=false;return p
+ })
+ let next=0,last=0,prevX=0,prevY=0,prevS=0
+ return {map,update(r,x,y){
+  const intensity=clamp(Math.abs(r.heading-r.travel)*2.8+r.brake*.38,0,1)*clamp(r.v/9,0,1)
+  const time=r.elapsed
+  const count=Math.min(9,Math.floor((time-last)/.025))
+  if(intensity>.06)for(let i=1;i<=count;i++){
+   const f=i/count
+   for(const sign of [-1,1]){
+    const p=pool[next++%pool.length],dx=Math.cos(r.heading)*sign*.44,dz=Math.sin(r.heading)*sign*.44
+    p.position.set(prevX+(x-prevX)*f+dx-Math.sin(r.travel)*.62,prevY+(y-prevY)*f+.17,-prevS-(r.s-prevS)*f+dz+Math.cos(r.travel)*.62)
+    p.visible=true;p.userData={time:last+(time-last)*f,intensity,sign,x:p.position.x,y:p.position.y};p.material.rotation=Math.random()*6.28
+   }
+  }
+  if(count){last=time;prevX=x;prevY=y;prevS=r.s}
+  for(const p of pool)if(p.visible){
+   const age=time-p.userData.time
+   if(age>.92){p.visible=false;continue}
+   p.scale.setScalar(.77+age*6.6)
+   p.material.opacity=p.userData.intensity*.59*(1-age/.92)*clamp((6-age*r.v)/2,0,1)
+   p.position.y=p.userData.y+age*1.75;p.position.x=p.userData.x+p.userData.sign*age*.48
+  }
+ }}
+}
+let race,disposeTrack
+const held=new Set(),clamp=(x,a,b)=>Math.max(a,Math.min(b,x))
+function resetRace(){
+ held.clear();disposeTrack?.();disposeTrack=null;race=null
+}
+function control(e){
+ const key=({ArrowUp:'KeyW',ArrowDown:'KeyS',ArrowLeft:'KeyA',ArrowRight:'KeyD'})[e.code]||e.code
+ if(page!==2||pause.open||!['KeyW','KeyS','KeyA','KeyD','KeyR'].includes(key))return
+ e.preventDefault()
+ if(key==='KeyR'&&!e.repeat)show(2)
+ else if(e.type==='keydown')held.add(key);else held.delete(key)
+}
+addEventListener('keydown',control);addEventListener('keyup',control)
+onblur=()=>{held.clear();if(race?.s&&!pause.open&&!race.done)pause.showModal()}
+function startRace(T,scene,camera,renderer,group){
+ const r=race={v:0,s:0,x:0,side:0,yaw:0,score:0,chain:0,done:false}
+ const length=Number(maps[index][2])*1000
+ const road=makeRoad(index)
+ const slope=s=>(road(s+1)-road(s-1))/2
+ const world=new T.Group();scene.add(world)
+ scene.fog=new T.FogExp2([0xcadbe8,0xffcc96,0x9db8bb][index],.010)
+ camera.fov=60;camera.far=260
+ const alpine=index===0
+ const elev=s=>alpine?-.069*s+2.04*(Math.cos(s/85)-1):0
+ const sky=document.querySelector('#viewer')
+ const dust=dustTrail(T,world)
+ let terrain
+ const height=-new T.Box3().setFromObject(group,true).min.y
+ disposeTrack=()=>{
+  shade.dispose();terrain?.dispose();dust.map.dispose();scene.remove(world);scene.fog=null;world.traverse(o=>{o.geometry?.dispose();o.material?.dispose();if(o.isInstancedMesh)o.dispose()})
+  group.position.set(0,0,0);group.rotation.set(0,0,0);camera.fov=34;camera.aspect=1;camera.updateProjectionMatrix();renderer.setSize(800,800,false)
+ }
+ const mat=color=>new T.MeshBasicMaterial({color,side:T.DoubleSide})
+ function ribbon(left,right,y,color,step=2,size=step){
+  const v=[],idx=[]
+  for(let s=-30;s<length+60;s+=step){
+   let n=v.length/3
+   for(let d of [s,s+size])for(let x of [left,right])v.push(road(d)+x,y,-d)
+   idx.push(n,n+1,n+2,n+1,n+3,n+2)
+  }
+  let geo=new T.BufferGeometry();geo.setAttribute('position',new T.Float32BufferAttribute(v,3));geo.setIndex(idx)
+  world.add(new T.Mesh(geo,mat(color)))
+ }
+ if(alpine){
+  scene.fog=new T.FogExp2(0xc1c6cb,.0056)
+  sky.style.background='url(valley.png) 50% 78% / auto 138%'
+  terrain=buildPass(T,world,road,length,elev)
+ }else{
+ const w=courses[index].width+.4
+ ribbon(-150,150,-.04,[0xc4cdd3,0xc57946,0x475f46][index])
+ ribbon(-w,w,0,0x373b42);ribbon(-.055,.055,.014,0xffcd57,8,4)
+ for(let k of [-1,1]){
+  ribbon(k*(w-.78),k*(w-.62),.012,0xffffff)
+  ribbon(k*(w-.5),k*w,.014,0xece8dc)
+  ribbon(k*(w-.5),k*w,.023,0xd44331,5,2.5)
+  ribbon(k*(w+.22),k*(w+.42),.54,0xb0bcc5)
+ }
+ function instances(geometry,color,count,place){
+  const mesh=new T.InstancedMesh(geometry,new T.MeshStandardMaterial({color,flatShading:true}),count)
+  const obj=new T.Object3D()
+  for(let i=0;i<count;i++){place(obj,i,i%2?1:-1);obj.updateMatrix();mesh.setMatrixAt(i,obj.matrix)}
+  world.add(mesh)
+ }
+ instances(new T.BoxGeometry(.18,.64,.18),0x50555b,Math.ceil(length/2)+12,(o,i,k)=>{
+  let s=Math.floor(i/2)*4;o.position.set(road(s)+(w+.32)*k,.31,-s)
+ })
+ for(let layer=0;layer<3;layer++){
+  instances(index===1?new T.CylinderGeometry(.7,1,1,6):new T.ConeGeometry(1,1,7),
+   [[0x27494b,0x3a6262,0x8496a5],[0xaf4926,0xd97843,0xb9623a],[0x123d36,0x215045,0x35645a]][index][layer],
+   Math.ceil(length/3)+30,(o,i,k)=>{
+    let s=Math.floor(i/2)*6+layer*2,h=3+3*(1+Math.sin(i*432.4))+layer*2
+    let w=layer===2?8:index===1?2:1.5
+    o.position.set(road(s)+k*(w+6.5+layer*10+3*Math.sin(i*87)),h*.48,-s);o.scale.set(w,h,w)
+   })
+ }
+ }
+ const pad=document.createElement('canvas')
+ pad.width=pad.height=128
+ const pen=pad.getContext('2d')
+ pen.filter='blur(9px)';pen.fillRect(19,19,90,90)
+ const shade=new T.CanvasTexture(pad)
+ const shadow=new T.Mesh(new T.PlaneGeometry(2.15,2.15),new T.MeshBasicMaterial({
+   color:0x17121a,map:shade,transparent:true,opacity:.65,depthWrite:false
+ }))
+ world.add(shadow)
+ for(const b of document.querySelectorAll('[data-key]')){
+  b.onpointerdown=e=>{b.setPointerCapture(e.pointerId);held.add(b.dataset.key)}
+  b.onlostpointercapture=b.onpointercancel=b.onpointerup=()=>held.delete(b.dataset.key)
+ }
+ const down=k=>+held.has(k)
+ beginRun();const step=makeDrive(r,index,road,slope,length,down,clamp)
+ let accumulator=0
+ r.frame=dt=>{
+  if(r.done)return
+  if(pause.open){held.clear();return}
+  accumulator+=dt
+  while(accumulator>=1/120&&!r.done){const before=r.score;step(1/120);capture(before);accumulator-=1/120}
+  t=r.elapsed
+  const a=innerWidth/innerHeight
+  if(camera.aspect!==a||renderer.domElement.clientHeight!==renderer.domElement.height||!r.s){
+   camera.aspect=a;camera.updateProjectionMatrix()
+   if(renderer.domElement.width!==innerWidth||renderer.domElement.height!==innerHeight)renderer.setSize(innerWidth,innerHeight,false)
+  }
+  const s=r.s,x=road(s)+r.x,dir=slope(s)
+  const y=elev(s),grade=elev(s)-elev(s+1)
+  const bump=alpine?.009*Math.sin(s*4.2)*Math.min(1,r.v/12):0
+  group.position.set(x,y+height+.035+bump,-s)
+  const tilt=current.id==='9072'?.45:1
+  group.rotation.set(r.roll*tilt,Math.PI/2-r.heading,r.pitch*tilt,"YXZ")
+  group.quaternion.premultiply(new T.Quaternion().setFromAxisAngle(new T.Vector3(1,0,0),-Math.atan(grade)))
+  dust.update(r,x,y)
+  if(alpine)sky.style.backgroundPosition=(50+r.view*29)+'% 78%' 
+  shadow.position.set(x,y+.042,-s);shadow.rotation.set(-Math.PI/2-Math.atan(grade),0,-r.heading)
+  const back=(a<.8?5.5:4.25)+r.v*.027
+  const shake=r.impact*.09*Math.sin(77*t)
+  const dx=Math.sin(r.view),dz=Math.cos(r.view)
+  camera.position.set(x-dx*back,elev(s-dz*back)+1.9+shake-r.pitch*1.1+bump,-s+dz*back)
+  camera.lookAt(x+dx*7,elev(s+dz*7)+(a<.8?.59:.38)+shake*.35,-s-dz*7)
+  camera.rotateZ(r.roll*.28)
+  camera.fov=54+r.v*.25;camera.updateProjectionMatrix()
+  renderer.render(scene,camera)
+  speed.textContent=Math.round(r.v*3.6);arc.setAttribute('stroke-dasharray',r.v*5.65+' 300')
+  points.textContent=Math.floor(r.score).toLocaleString('en-US')
+  mult.textContent='×'+scoreFactor(index,r.chain)
+  clock.textContent=Math.floor(t/60)+':'+(t%60).toFixed(2).padStart(5,'0')
+  distanceLeft.textContent=Math.ceil(length-s)+' m left'
+  route.setAttribute('d',Array.from({length:32},(_,i)=>(i?'L':'M')+(50+(road(s+i*4)-x)*.92)+' '+(68-i*2.5)).join(' '))
+  hint.textContent=r.done?'Finish · '+points.textContent+' pts':!s?'Hold GO or ↑ to drive':r.chain?'Drifting':Math.abs(r.x)>courses[index].width-.1?'Guardrail':''
+  if(r.done){saveRun();held.clear();hint.innerHTML+='<br><button onclick="show(2)">Race again</button>'}
+ }
+ r.frame(0)
+}
+
+const fleet=[{"id":"581","name":"Blazing Bulldogs","origin":[4.625,3.700000047683716,0.0],"bounds":[[-0.6546,-0.65,0.0352],[0.6496,0.655,0.5897]],"feed":null,"joints":{"581 | Intake and extending hopper":"deploy","581 | Roller floor":"spin","581 | Adjustable hood":"hood","581 | Bumper-driven kicker":"deploy"},"deploy":55,"bytes":853680,"rawBytes":2828828,"triangles":79872,"trianglesWithNet":95672,"renderTriangleBudget":98526},{"id":"1114","name":"Simbot Tim","origin":[2.7750000953674316,0.0,0.0],"bounds":[[-0.534,-0.455,0.0],[0.236,0.455,0.7523]],"feed":null,"joints":{"1114 | Slide and hopper front":"deploy","1114 | Kicker bar":"deploy","1114 | Wide launcher hood":"hood"},"deploy":55,"bytes":890012,"rawBytes":2848736,"triangles":82075,"trianglesWithNet":97875,"renderTriangleBudget":98289},{"id":"1425","name":"Relic","origin":[2.7750000953674316,1.850000023841858,0.0],"bounds":[[-0.3905,-0.4715,0.0],[0.3905,0.4715,0.6087]],"feed":null,"joints":{"1425 | Intake linkage":"deploy","1425 | Shooter hood":"hood"},"deploy":55,"bytes":1085220,"rawBytes":3295392,"triangles":97191,"trianglesWithNet":97191,"renderTriangleBudget":98984},{"id":"1678","name":"Limestone","origin":[2.7750000953674316,3.700000047683716,0.0],"bounds":[[-0.5162,-0.4104,-0.0],[0.2982,0.4103,0.5881]],"feed":null,"joints":{"1678 | Intake linkage":"deploy","1678 | Launcher hood":"hood","1678 | Powered intake roller":"spin","1678 | Front hopper and intake":"deploy","1678 | Vertical hopper":"deploy"},"deploy":55,"bytes":955316,"rawBytes":2795920,"triangles":82388,"trianglesWithNet":98188,"renderTriangleBudget":98836},{"id":"1690","name":"Kepler","origin":[0.925000011920929,-3.700000047683716,0.0],"bounds":[[-0.402,-0.45,0.0],[0.402,0.45,0.5536]],"feed":null,"joints":{"1690 | Shooter hood":"hood","1690 | Kicker bar":"deploy","1690 | Hood actuator pinions":"hood","1690 | Intake roller axle 2":"spin","1690 | Intake roller axle 1":"spin","1690 | Intake carriage":"deploy","1690 | Turret.001":"aim"},"deploy":55,"bytes":943076,"rawBytes":4020612,"triangles":79779,"trianglesWithNet":95579,"renderTriangleBudget":97971},{"id":"1706","name":"Mirage","origin":[0.925000011920929,-1.850000023841858,0.0],"bounds":[[-0.389,-0.443,0.0],[0.389,0.443,0.5206]],"feed":null,"joints":{"1706 | Hopper slide":"deploy","1706 | Spindexer B":"spin","1706 | Spindexer A":"spin","1706 | Turret B":"aim","1706 | Intake.001":"deploy","1706 | Turret A":"aim"},"deploy":55,"bytes":770608,"rawBytes":2576336,"triangles":80301,"trianglesWithNet":96101,"renderTriangleBudget":98944},{"id":"4915","name":"Artemis","origin":[-0.925000011920929,1.850000023841858,0.0],"bounds":[[-0.4222,-0.4377,0.0],[0.4222,0.4377,0.6007]],"feed":null,"joints":{"4915 | Indexer":"spin","4915 | Intake":"deploy","4915 | Shooter hood":"hood","4915 | Turret":"aim"},"deploy":55,"bytes":1120188,"rawBytes":1224624,"triangles":96421,"trianglesWithNet":96421,"renderTriangleBudget":97706},{"id":"5000","name":"Icarus","origin":[-2.7750000953674316,-3.700000047683716,0.0],"bounds":[[-0.4462,-0.4144,0.0],[0.4462,0.4144,0.5574]],"feed":null,"joints":{"5000 | Dye rotor":"spin","5000 | Hood":"hood","5000 | Large intake":"deploy","5000 | Large intake lower roller":"spin","5000 | Large intake upper roller":"spin","5000 | Small intake":"deploy","5000 | Small intake lower roller":"spin","5000 | Small intake upper roller":"spin","5000 | Turret":"aim"},"deploy":55,"bytes":1313244,"rawBytes":2307520,"triangles":98366,"trianglesWithNet":98366,"renderTriangleBudget":98366},{"id":"6328","name":"Darwin","origin":[-2.7750000953674316,3.700000047683716,0.0],"bounds":[[-0.439,-0.4263,0.0],[0.4386,0.4259,0.5566]],"feed":null,"joints":{"6328 | Powered intake roller":"spin","6328 | Wide launcher hood":"hood","6328 | Moving hopper wall":"deploy","6328 | Four-bar intake":"deploy"},"deploy":55,"bytes":1104604,"rawBytes":3269316,"triangles":81348,"trianglesWithNet":97148,"renderTriangleBudget":97864},{"id":"6800","name":"Downpour","origin":[0,0,0],"bounds":[[-0.422,-0.422,0],[0.422,0.422,0.682]],"feed":null,"joints":{"6800 Intake":"deploy","6800 Intake Roller A":"spin","6800 Intake Roller B":"spin","6800 Intake Roller C":"spin","6800 Shooter Flywheel":"spin","6800 Shooter Roller A":"spin","6800 Shooter Roller B":"spin","6800 Hopper Slide":"hopper","6800 Shooter Hood":"hood"},"deploy":55,"bytes":617004,"rawBytes":1861596,"triangles":81808,"trianglesWithNet":97608,"renderTriangleBudget":98548},{"id":"7769","name":"CHUNK","origin":[-4.625,0.0,0.0],"bounds":[[-0.6251,-0.6248,-0.0],[0.6245,0.6248,0.5572]],"feed":null,"joints":{"7769 | Kicker bar":"deploy","7769 | Sliding intake and hopper front":"deploy","7769 | Adjustable hood":"hood"},"deploy":55,"bytes":785568,"rawBytes":2701832,"triangles":77552,"trianglesWithNet":93352,"renderTriangleBudget":97938},{"id":"9072","name":"Asura","origin":[-4.625,3.700000047683716,0.0],"bounds":[[-0.3717,-0.4788,-0.0002],[0.3717,0.4788,0.6932]],"feed":[[0.46,0.076,0],[0.4,0.105,0],[0.34,0.17,0],[0.21,0.19,0],[0.1,0.2,-0.148],[-0.015,0.275,-0.19],[-0.111,0.35,-0.19],[-0.211,0.48,-0.19]],"joints":{"9072 | Outer Wheel Stackup <2>":"spin","9072 | Right turret yaw":"aim","9072 | Right flywheel":"spin","9072 | Left turret yaw":"aim","9072 | Omni Wheel Stackup <2>":"spin","9072 | Left adjustable hood":"hood","9072 | Intake roller 2":"spin","9072 | Hopper front linkage":"deploy","9072 | Left intake ground wheel":"demo","9072 | Outer Wheel Stackup <1>":"spin","9072 | Transfer kicker":"spin","9072 | Right adjustable hood":"hood","9072 | Intake swing arms":"deploy","9072 | Intake roller 4":"spin","9072 | Intake roller 1":"spin","9072 | Right intake ground wheel":"demo","9072 | Omni Wheel Stackup <1>":"spin","9072 | Hopper rear hinge":"deploy","9072 | Left flywheel":"spin","9072 | Intake roller 3":"spin"},"deploy":38,"bytes":1002920,"rawBytes":3796184,"triangles":82294,"trianglesWithNet":98094,"renderTriangleBudget":98824}]
+
+let bot=0,serial=0,engine,current
+async function setup(){
+ const T=await import('three'),{GLTFLoader}=await import('./GLTFLoader.js'),{MeshoptDecoder}=await import('./meshopt_decoder.module.js')
+ const loader=new GLTFLoader().setMeshoptDecoder(MeshoptDecoder)
+ const renderer=new T.WebGLRenderer({alpha:true,antialias:true})
+ renderer.setSize(800,800,false)
+ const scene=new T.Scene(),camera=new T.PerspectiveCamera(34,1,.01,100)
+ scene.add(new T.HemisphereLight(0xe7f3ff,0xffdfbf,2.2))
+ for(const [x,z] of [[3,4],[-3,-2]]){
+ const light=new T.DirectionalLight(0xffffff,2.6);light.position.set(x,4,z);scene.add(light)}
+ return {T,loader,renderer,scene,camera}
+}
+async function choose(i){
+ const token=++serial,row=fleet[bot=i],box=document.querySelector('#viewer')
+ document.querySelectorAll('.grid button').forEach((el,j)=>el.setAttribute('aria-pressed',j===i))
+ const label=document.querySelector('#statusLine')
+ if(label){robotName.textContent=row.name;label.textContent='Loading model…'}
+ try{
+ const {T,loader,renderer,scene,camera}=await(engine??=setup())
+ if(token!==serial)return
+ if(current?.id!==row.id){
+ const {scene:model,animations}=await loader.loadAsync('./'+row.id+'.glb')
+ if(token!==serial)return
+ if(current){scene.remove(current.group);current.group.traverse(o=>{o.geometry?.dispose();if(o.material)[o.material].flat().forEach(m=>m.dispose())})}
+ const group=new T.Group(),bounds=new T.Box3().setFromObject(model,true)
+ if(row.id==='9072'){
+  // Freeze Asura at its simulator deployment frame, keeping the chassis pivot.
+  const deploy=new Set(Object.entries(row.joints).filter(([,type])=>type==='deploy').map(([name])=>T.PropertyBinding.sanitizeNodeName(name)))
+  const seen=new Set()
+  for(const clip of animations)for(const track of clip.tracks){
+   const dot=track.name.lastIndexOf('.'),name=track.name.slice(0,dot),prop=track.name.slice(dot+1)
+   if(seen.has(track.name)||(!deploy.has(name)&&prop!=='morphTargetInfluences'))continue
+   const part=model.getObjectByName(name)
+   if(!part)continue
+   const values=track.createInterpolant().evaluate((row.deploy-1)/30)
+   if(prop==='morphTargetInfluences')part[prop]=Array.from(values)
+   else part[prop].fromArray(values)
+   seen.add(track.name)
+  }
+ }
+ model.position.sub(bounds.getCenter(new T.Vector3()))
+ group.add(model);group.scale.setScalar(2/bounds.getSize(new T.Vector3()).length());scene.add(group)
+ current={group,id:row.id}
+ }
+ box.replaceChildren(renderer.domElement)
+ camera.position.set(0,1.25,2.87).multiplyScalar(row.id==="9072"?1.37:1);camera.lookAt(0,0,0)
+ const draw=()=>renderer.render(scene,camera)
+ if(page===2)startRace(T,scene,camera,renderer,current.group)
+ else{current.group.rotation.y=row.id==='9072'?-1.03:-.64;draw()}
+ box.dataset.loaded=row.id
+ if(label){label.textContent='Team '+row.id+'  /  Drag to rotate'
+ box.onpointerdown=e=>{box.setPointerCapture(e.pointerId);let x=e.clientX
+ box.onpointermove=e=>{current.group.rotation.y+=(e.clientX-x)*.015;x=e.clientX;draw()}}
+ box.onlostpointercapture=()=>box.onpointermove=null}
+ }catch(e){console.error(e);box.textContent='3D preview unavailable. Enable WebGL 2.';if(label)label.textContent='Team '+row.id}
+}
+
+let driver={},recording=null,pending=Promise.resolve(),failed=false
+const pop=document.createElement('dialog')
+pop.id='online';document.body.append(pop)
+function accountLabel(){
+ const b=document.querySelector('#profile')
+ if(b){b.textContent=driver.name||'Account';b.dataset.letter=driver.name?.[0].toUpperCase()||'R'}
+}
+
+const localRuns=()=>JSON.parse(localStorage.rrRuns||'{}')
+const localName=()=>/^[a-zA-Z0-9_]{1,20}$/.test(localStorage.rrName||'')?localStorage.rrName:'Driver'
+async function api(action,data={}){
+ const rows=Object.values(localRuns())
+ if(action==='stats')return {rows:rows.filter(r=>r.name===localName()).map(r=>[r.track,r.robot,1,r.ticks,r.best,r.meters])}
+ if(action==='board'){
+  const board=new Map()
+  for(const r of rows.filter(r=>r.robot===data.robot)){
+   const row=board.get(r.name)||[r.name,0,0]
+   row[1]=Math.max(row[1],r.best);row[2]+=r.meters;board.set(r.name,row)
+  }
+  const k=data.metric==='distance'?2:1
+  return {rows:Array.from(board.values()).filter(r=>r[k]>0).sort((a,b)=>b[k]-a[k]).map(([n,p,m])=>[n,p,+m.toFixed(1)])}
+ }
+}
+async function refresh(){driver={name:localName()};accountLabel()}
+function openPanel(title,body){
+ pop.innerHTML='<div class=row><strong>'+title+'</strong><button aria-label="Close" onclick="pop.close()">×</button></div>'+body+'<p role=alert></p>'
+ if(!pop.open)pop.showModal()
+}
+function warn(e){pop.querySelector('[role=alert]').textContent=e.message}
+
+function profile(){
+ openPanel('Driver name','<form><label>Nickname<input maxlength=20 required pattern="[A-Za-z0-9_]{1,20}" name=nickname></label><p>Runs and rankings stay in this browser. Enter a previous nickname to switch back.</p><button class=gold>Save</button></form>')
+ pop.querySelector('input').value=localName()
+ pop.querySelector('form').onsubmit=e=>{e.preventDefault();localStorage.rrName=e.target.nickname.value;refresh();pop.close();stats()}
+}
+function board(){
+ saveRun()
+ openPanel('Local leaderboard',`<label>Robot<select id=machine>${fleet.map((x,i)=>'<option '+(i===bot?'selected':'')+' value="'+x.id+'">'+x.id+' · '+x.name+'</option>').join('')}</select></label>
+ <div class=row><button id=driftTab>Highest drift</button><button id=milesTab>Distance</button></div>
+ <p id=explain></p><div id=standings></div>`)
+ let mode='drift',version=0
+ const robot=pop.querySelector('select'),list=pop.querySelector('#standings')
+ async function load(metric){
+  const id=++version
+  mode=metric
+  driftTab.classList.toggle('gold',mode==='drift');milesTab.classList.toggle('gold',mode==='distance')
+  explain.textContent=mode==='drift'?'Best continuous drift · All maps':'Total distance across all runs · All maps'
+  list.textContent='Loading…'
+  try{
+   await pending
+   const {rows}=await api('board',{robot:robot.value,metric})
+   if(version!==id||!list.isConnected)return
+   list.innerHTML=rows.map(([name,points,meters],i)=>`<div class="rank ${name===driver.name?'mine':''}"><em>${i+1}</em><span>${name}</span><b>${mode==='drift'?points.toLocaleString()+' pts':meters>=1000?(meters/1000).toFixed(2)+' km':meters+' m'}</b></div>`).join('')||'<p>No records yet. Set the first one!</p>'
+   if(failed)warn(Error('Last save failed. Reopen to retry.'))
+  }catch(e){list.textContent='';warn(e)}
+ }
+ robot.onchange=()=>load(mode);driftTab.onclick=()=>load('drift');milesTab.onclick=()=>load('distance');load(mode)
+}
+function beginRun(){
+ if(driver.name)recording={run:Array.from(crypto.getRandomValues(new Uint8Array(16)),v=>v.toString(16).padStart(2,'0')).join(''),robot:fleet[bot].id,track:index,inputs:[],best:0,drift:0,meters:0,ticks:0,sent:0}
+}
+
+function capture(before){
+ const rec=recording
+ if(!rec||!race.v)return
+ rec.drift=race.chain?rec.drift+race.score-before:0
+ rec.best=Math.max(rec.best,Math.floor(rec.drift))
+ rec.meters+=race.v/120
+ if(++rec.ticks%600===0)saveRun()
+}
+function saveRun(){
+ if(!recording?.ticks)return
+ try{
+ const all=localRuns(),{run,track,robot,ticks,best,meters}=recording
+ all[run]={name:localName(),track,robot,ticks,best,meters}
+ localStorage.rrRuns=JSON.stringify(all)
+ }catch{failed=true}
+}
+addEventListener('pagehide',saveRun)
+new MutationObserver(()=>{if(pause.open)saveRun()}).observe(pause,{attributes:true,attributeFilter:['open']})
+refresh().catch(()=>{})
+
+const icon='<svg width="68" height="32" viewBox="0 0 68 32" aria-hidden="true"><path fill="#efece8" fill-rule="evenodd" d="M0 31V1H23Q32 1 32 11Q32 18 24 20L33 31H21L10 17V31ZM10 8V15L23 11Z M35 31V1H58Q67 1 67 11Q67 18 59 20L68 31H56L45 17V31ZM45 8V15L58 11Z"/><path fill="#ffcd22" d="M10 8V15L23 11Z"/></svg>'
+const cup='<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#ffcf25" stroke-width="2.3"><path d="M6 3H18V9Q18 16 12 16Q6 16 6 9ZM6 5H2Q2 12 6 12M18 5H22Q22 12 18 12M12 16V21M6 21H18"/></svg>'
+function nav(){
+ return `<header class=nav><button class=brand onclick="show(0)" aria-label="Rebuilt Racing home">${icon}<span>Rebuilt Racing</span></button><button id=ranks onclick="board()">${cup}Leaderboard</button><button id=profile onclick="show(4)">Account</button></header>`
+}
+function lobby(p){
+ if(p===4)return nav()+'<section class=wrap id=account></section><footer><button onclick="show(0)">Back</button></footer>'
+ if(p===3)return nav()+`<section class=wrap><h2>Select robot</h2><div class=garage><div><div class=grid>${fleet.map((r,i)=>`<button onclick="choose(${i})">${r.id}</button>`).join('')}</div><strong id=robotName></strong><small id=statusLine></small></div><div id=viewer></div></div></section>
+ <footer><button onclick="show(0)">Back</button><span>${maps[index][0]} · ${courses[index].level} · ×${courses[index].bonus}</span><button class=go onclick="show(2)">Start run</button></footer>`
+ return nav()+`<section class=wrap><h1>Rebuilt Racing</h1>
+ <div class=sectionTitle>Select course <span>Downhill drift</span></div>
+ <div class=cards>${[1,0,2].map(i=>`<button class=card data-map="${i}" aria-pressed="${index===i}" style="--offset:${1-i}" onclick="select(${i})"><div class=photo><b>${courses[i].level}</b><i>×${courses[i].bonus}</i></div><div class=desc><strong>${maps[i][0]}</strong><span>${courses[i].info}</span><div class=meta>${maps[i][2]} km &nbsp; · &nbsp; ${maps[i][3]} turns</div></div></button>`).join('')}</div>
+ <div class=rules><b>Drift multiplier</b><span>Each full second of drifting adds 1× to your streak, up to 5×. The course bonus multiplies that score.</span></div></section>
+ <footer><span id=details></span><button class=go onclick="show(3)">Select robot &nbsp; →</button></footer>`
+}
+let filter=-1
+function paintAccount(rows){
+ const filtered=rows.filter(r=>filter<0||r[0]===filter)
+ const totals=[0,0,0,0],robots={}
+ for(const [track,id,runs,ticks,best,meters] of filtered){
+  totals[0]+=runs;totals[1]+=ticks;totals[2]+=meters;totals[3]=Math.max(totals[3],best)
+  const rr=robots[id]??={id,runs:0,best:0}
+  rr.runs+=runs;rr.best=Math.max(rr.best,best)
+ }
+ const list=Object.values(robots).sort((a,b)=>b.runs-a.runs)
+ const name=driver.name||'Guest'
+ const stat=(title,value)=>'<div><span>'+title+'</span><strong>'+value+'</strong></div>'
+ account.innerHTML=`<h2>Account</h2><div class=identity><b>${name[0].toUpperCase()}</b><div><strong>${name}</strong><span>${driver.name?(driver.linked?'Google connected':'Saved on this device'):'Saved on this device'}</span></div><button onclick="profile()">${driver.name?'Settings':'Log in'}</button></div>
+ <div class=tabs>${['All maps',...maps.map(m=>m[0])].map((v,i)=>`<button aria-pressed="${filter===i-1}">${v}</button>`).join('')}</div>
+ <div class=stats>${stat('Runs',totals[0])+stat('Hours driven',(totals[1]/432000).toFixed(2))+stat('Distance',(totals[2]/1000).toFixed(1)+' km')+stat('Favourite robot',list[0]?.id||'—')+stat('Highest drift',totals[3].toLocaleString())}</div>
+ <div class=panels>${['Robots driven','Personal bests'].map((v,i)=>`<div><p>${v}</p><article>${(i?[...list].sort((a,b)=>b.best-a.best):list).map((r,j)=>`<div class=rank><em>${j+1}</em><span>${r.id} &nbsp; ${fleet.find(x=>x.id===r.id)?.name||''}</span><b>${i?r.best.toLocaleString()+' pts':r.runs+' runs'}</b></div>`).join('')||'<p>'+(driver.name?'No runs on this course yet.':'Log in to save your runs.')+'</p>'}</article></div>`).join('')}</div>`
+ account.querySelectorAll('.tabs button').forEach((b,i)=>b.onclick=()=>{filter=i-1;paintAccount(rows)})
+}
+async function stats(){
+ paintAccount([])
+ if(!driver.name)return
+ try{await pending;const res=await api('stats');if(page===4)paintAccount(res.rows)}
+ catch{if(page===4)account.insertAdjacentHTML('beforeend','<p>Could not load driver statistics.</p>')}
+}
+
+show(0);tick(0)
+</script></html>
