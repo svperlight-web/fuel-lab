@@ -182,6 +182,9 @@ body:has(#rankings[open]){overflow:hidden}
 #profile.signin{background:var(--gold);color:#101010;border-color:var(--gold);font-weight:800;white-space:nowrap}
 #profile.signin:before{display:none}
 #gLogin{margin:16px 0;min-height:40px}
+#googleNav{flex:none;line-height:normal;letter-spacing:normal;text-transform:none}
+.nav #profile{max-width:22vw;overflow:hidden;white-space:nowrap}
+@media(max-width:760px){.nav{padding-inline:2vw;gap:5px}.nav #profile{max-width:26vw}.nav .brand svg{width:35px}.nav .brand span{display:none}}
 </style>
 <div id=land></div><main id=screen></main>
 <dialog id=pause><strong>Paused</strong><button class=go onclick="pause.close()">Resume <b>»</b></button><button onclick="board()">Leaderboard</button><button onclick="show(2)">Restart</button><button onclick="show(3)">Change robot</button><button onclick="show(1)">Select map</button><button onclick="show(0)">Main menu</button></dialog>
@@ -849,7 +852,9 @@ const pop=document.createElement('dialog')
 pop.id='online';document.body.append(pop)
 function accountLabel(){
  const b=document.querySelector('#profile')
- if(b){const guest=!driver.name||driver.guest;b.textContent=guest?'Sign in':driver.name;b.dataset.letter=guest?'↗':driver.name[0].toUpperCase();b.classList.toggle('signin',!!guest)}
+ if(b){const guest=!driver.name||driver.guest;b.textContent=guest?'Local':driver.name;b.dataset.letter=guest?'↗':driver.name[0].toUpperCase();b.classList.toggle('signin',!!guest)
+ const slot=document.getElementById('googleNav')
+ if(slot){slot.hidden=!!sessionStorage.rrGoogle;if(!slot.hidden)mountGoogle(slot)}}
 }
 
 const localRuns=()=>JSON.parse(localStorage.rrRuns||'{}')
@@ -902,7 +907,13 @@ function profile(){
   refresh();pop.close();if(page===4)stats()
  }
  if(sessionStorage.rrGoogle){slot.textContent='Google connected';return}
- slot.textContent='Loading Google sign-in…'
+ mountGoogle(slot)
+}
+function mountGoogle(slot){
+ if(slot.dataset.loading)return
+ slot.dataset.loading='yes'
+ const nav=slot.id==='googleNav'
+ slot.textContent=nav?'Google…':'Loading Google sign-in…'
  if(!googleLoader)googleLoader=new Promise((resolve,reject)=>{
   const tag=document.createElement('script')
   tag.onload=resolve;tag.onerror=reject;tag.src='https://accounts.google.com/gsi/client';document.head.append(tag)
@@ -910,10 +921,10 @@ function profile(){
  googleLoader.then(()=>{
   if(!slot.isConnected)return
   slot.textContent=''
-  nonce=crypto.randomUUID()
+  if(!nonce)nonce=crypto.randomUUID()
   google.accounts.id.initialize({client_id:googleClient,nonce,callback:googleDriver})
-  google.accounts.id.renderButton(slot,{theme:'filled_black',size:'large',width:Math.min(320,slot.clientWidth)})
- }).catch(()=>{slot.textContent='Google unavailable. Use a local profile.';googleLoader=null})
+  google.accounts.id.renderButton(slot,nav?(matchMedia('(max-width:760px)').matches?{type:'icon',size:'large'}:{type:'standard',text:'signin_with',theme:'outline',size:'large'}):{theme:'filled_black',size:'large',width:Math.min(320,slot.clientWidth)})
+ }).catch(()=>{slot.textContent=nav?'':'Google unavailable. Use a local profile.';delete slot.dataset.loading;googleLoader=null})
 }
 async function googleDriver({credential}){
  try{
@@ -1067,7 +1078,7 @@ refresh().catch(()=>{})
 const icon='<svg width="68" height="32" viewBox="0 0 68 32" aria-hidden="true"><path fill="#efece8" fill-rule="evenodd" d="M0 31V1H23Q32 1 32 11Q32 18 24 20L33 31H21L10 17V31ZM10 8V15L23 11Z M35 31V1H58Q67 1 67 11Q67 18 59 20L68 31H56L45 17V31ZM45 8V15L58 11Z"/><path fill="#ffcd22" d="M10 8V15L23 11Z"/></svg>'
 const cup='<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#ffcf25" stroke-width="2.3"><path d="M6 3H18V9Q18 16 12 16Q6 16 6 9ZM6 5H2Q2 12 6 12M18 5H22Q22 12 18 12M12 16V21M6 21H18"/></svg>'
 function nav(){
- return `<header class=nav><button class=brand onclick="show(0)" aria-label="Rebuilt Racing home">${icon}<span>Rebuilt Racing</span></button><button id=ranks onclick="board()">${cup}Leaderboard</button><button id=profile onclick="driver.name&&!driver.guest?show(4):profile()">Sign in</button></header>`
+ return `<header class=nav><button class=brand onclick="show(0)" aria-label="Rebuilt Racing home">${icon}<span>Rebuilt Racing</span></button><button id=ranks onclick="board()">${cup}Leaderboard</button><button id=profile onclick="driver.name&&!driver.guest?show(4):profile()">Sign in</button><div id=googleNav aria-label="Sign in with Google"></div></header>`
 }
 function lobby(p){
  if(p===4)return nav()+'<section class=wrap id=account></section><footer><button onclick="show(0)">Back</button></footer>'
