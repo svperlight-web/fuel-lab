@@ -1,4 +1,4 @@
-<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><meta name="application-name" content="Rebuilt Racing"><meta name="description" content="Choose a competition robot and drift three mountain courses in Rebuilt Racing."><title>Rebuilt Racing • Downhill Drift</title>
+<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="application-name" content="Rebuilt Racing"><meta name="description" content="Choose a competition robot and drift three mountain courses in Rebuilt Racing."><title>Rebuilt Racing • Downhill Drift</title>
 <style>
 *{box-sizing:border-box}body{isolation:isolate;margin:0;background:#101724;color:white;font:800 13px Arial,sans-serif;letter-spacing:.12em;text-transform:uppercase;--gold:#ffce26;}
 #land{position:fixed;inset:0;--w:max(103vw,309dvh);background-image:url(maps.png);background-position:68% calc(50% + var(--offset)*var(--w)/3);background-size:var(--w) auto;z-index:-1}
@@ -164,6 +164,21 @@ body:has(#rankings[open]){overflow:hidden}
 #rankings button{transition:none}
 #rankings .tabs button[aria-pressed=true],#rankings .teams button[aria-pressed=true]{background:#edeae5;color:#0b0d10}
 #rankings .actions button{min-height:36px}
+.controls button.pressed{color:black;background:#fff;transform:translateY(3px)}
+.hud{touch-action:none;overscroll-behavior:none;padding-top:max(12px,env(safe-area-inset-top));padding-inline:max(3vw,env(safe-area-inset-left),env(safe-area-inset-right))}
+.controls{bottom:max(14px,env(safe-area-inset-bottom));left:max(3vw,env(safe-area-inset-left));right:max(3vw,env(safe-area-inset-right))}
+#hint.crash{color:#ff653d;text-shadow:1px 2px 3px #130602}
+@media(pointer:coarse),(max-width:760px){
+ .controls button{width:20vw;max-width:114px;height:clamp(62px,11dvh,94px);font-size:20px;touch-action:none;-webkit-touch-callout:none}
+ .controls{gap:2vw}.controls:after{display:none}
+ .hud{padding-bottom:calc(clamp(62px,11dvh,94px) + max(24px,env(safe-area-inset-bottom) + 10px))}
+ .hud header button{min-width:48px;min-height:46px}.hud #distanceLeft{top:max(60px,11vh)}
+}
+@media(max-height:480px){.hud .dial{width:68px}.hud .score strong{font-size:26px}.hud #distanceLeft{top:57px}.hud .score{top:10px}.hud .controls button{height:56px}.hud{padding-bottom:78px}}
+.hud header{line-height:1.1}
+.hud header br+br{display:none}
+.hud header small{display:inline-block;margin-top:5px}
+.hud #distanceLeft{top:calc(max(12px,env(safe-area-inset-top)) + 48px);left:max(3vw,env(safe-area-inset-left),env(safe-area-inset-right))}
 </style>
 <div id=land></div><main id=screen></main>
 <dialog id=pause><strong>Paused</strong><button class=go onclick="pause.close()">Resume <b>»</b></button><button onclick="board()">Leaderboard</button><button onclick="show(2)">Restart</button><button onclick="show(3)">Change robot</button><button onclick="show(0)">Select map</button><button onclick="show(0)">Main menu</button></dialog>
@@ -190,6 +205,7 @@ function show(p){
  if(p===2||p===3)choose(bot);else serial++;if(p===4)stats()
 }
 function tick(now){
+ pollController()
  if(page===2)race?.frame(Math.min(.12,(now-last)/1000))
  last=now;requestAnimationFrame(tick)
 }
@@ -207,11 +223,18 @@ const courses=[
  {level:'Expert',bonus:2,width:6.75,info:'Tight turns on wet pavement'}
 ]
 function scoreFactor(index,seconds){return courses[index].bonus*Math.min(5,1+Math.floor(seconds))}
+function axisValue(mask,key){
+ if(mask&({KeyW:1,KeyS:2,KeyA:4,KeyD:8})[key])return 1
+ if(key==='KeyW')return ((mask>>4)&15)/15
+ if(key==='KeyS')return ((mask>>8)&15)/15
+ if(mask&12)return 0
+ return ((key==='KeyA')===!!(mask&131072))?((mask>>12)&31)/31:0
+}
 function makeDrive(r,index,road,slope,length,down,clamp){
  const limit=courses[index].width
  const initial=Math.atan(slope(0))
  Object.assign(r,{heading:initial,travel:initial,view:initial,rate:0,steer:0,
-  throttle:0,brake:0,slide:0,roll:0,pitch:0,impact:0,elapsed:0})
+  throttle:0,brake:0,slide:0,roll:0,pitch:0,loss:0,lastHit:-10,impact:0,elapsed:0})
  const follow=(a,b,k,h)=>a+(b-a)*(-Math.expm1(-k*h))
  const grip=[.98,1.07,.86][index]*9.81
  return function step(h){
@@ -256,6 +279,10 @@ function makeDrive(r,index,road,slope,length,down,clamp){
   const axis=Math.atan(slope(r.s))
   if(Math.abs(r.x)>limit){
    const sign=Math.sign(r.x),normal=Math.max(0,sign*Math.sin(r.travel-axis)*r.v)
+   if(r.elapsed-r.lastHit>.8){
+    r.loss=Math.min(Math.floor(r.score),Math.round(60+normal*21+r.v*3))
+    r.score-=r.loss;r.lastHit=r.elapsed
+   }
    r.x=sign*(limit-.005)
    const parallel=Math.max(0,r.v*Math.cos(r.travel-axis)-normal*.42-2.4)
    r.v=Math.hypot(parallel,.16*normal)
@@ -266,7 +293,7 @@ function makeDrive(r,index,road,slope,length,down,clamp){
   r.side=r.v*Math.sin(r.travel-axis)
   r.yaw=r.heading-axis
   r.view=follow(r.view,r.travel+slip*.12,6,h)
-  if(r.slide>.52&&Math.abs(slip)>.125&&r.v>6&&Math.abs(r.x)<limit-.12){
+  if(r.elapsed-r.lastHit>.35&&r.slide>.52&&Math.abs(slip)>.125&&r.v>6&&Math.abs(r.x)<limit-.12){
    r.chain+=h;r.score+=h*r.v*Math.abs(slip)*24*scoreFactor(index,r.chain)
   }else r.chain=0
   r.done=r.s>=length
@@ -285,7 +312,7 @@ function makeRoad(index){
   return sign*radius*(1-Math.cos(phase))
  }
 }
-if(typeof module!=="undefined")module.exports={makeDrive,makeRoad}
+if(typeof module!=="undefined")module.exports={makeDrive,makeRoad,axisValue}
 function buildPass(T,world,road,length,elev){
  const c=document.createElement('canvas');c.width=c.height=512
  const ctx=c.getContext('2d'),pixels=ctx.createImageData(512,512)
@@ -380,10 +407,136 @@ function dustTrail(T,world){
   }
  }}
 }
+let padBits=0,previousButtons=[],padConnected=false
+const touches=new Map()
+function clearDrive(){touches.clear();held.clear();padBits=0}
+function readDrive(){
+ const on=k=>held.has(k)||[...touches.values()].includes(k)
+ const digital=+on('KeyW')+2*on('KeyS')+4*on('KeyA')+8*on('KeyD')
+ return digital|padBits
+}
+function touchControls(){
+ const buttons=[...document.querySelectorAll('[data-key]')]
+ function update(){
+  for(const b of buttons)b.classList.toggle('pressed',[...touches.values()].includes(b.dataset.key))
+ }
+ for(const b of buttons){
+  b.oncontextmenu=e=>e.preventDefault()
+  b.onpointerdown=e=>{e.preventDefault();b.setPointerCapture(e.pointerId);touches.set(e.pointerId,b.dataset.key);update()}
+  b.onpointermove=e=>{
+   if(!b.hasPointerCapture(e.pointerId))return
+   const next=document.elementFromPoint(e.clientX,e.clientY)?.closest('[data-key]')
+   if(next)touches.set(e.pointerId,next.dataset.key);else touches.delete(e.pointerId)
+   update()
+  }
+  b.onlostpointercapture=b.onpointerup=b.onpointercancel=e=>{touches.delete(e.pointerId);update()}
+ }
+}
+function pollController(){
+ const pad=Array.from(navigator.getGamepads?.()||[]).find(p=>p?.connected&&p.mapping==='standard')
+ padBits=0
+ if(!pad){
+  if(padConnected&&page===2&&!playback&&!pause.open&&!race?.done)pause.showModal()
+  padConnected=false;previousButtons=[];return
+ }
+ padConnected=true
+ const keys=pad.buttons.map(b=>b.pressed)
+ const prior=previousButtons,hit=i=>keys[i]&&!prior[i]
+ previousButtons=keys
+ if(pop.open||ranksPage.open){
+  if(hit(1))(pop.open?pop:ranksPage).close()
+  return
+ }
+ if(playback){if(hit(1))endReplay();else if(hit(9)||hit(0))ui.querySelector('.controls button:last-child')?.click();return}
+ if(pause.open){
+  if(hit(9)||hit(1))pause.close()
+  else if(hit(0))document.activeElement.click()
+  else if(hit(12)||hit(13)){
+   const links=[...pause.querySelectorAll('button')]
+   links[(links.indexOf(document.activeElement)+(hit(13)?1:-1)+links.length)%links.length].focus()
+  }
+  return
+ }
+ if(page!==2){
+  if(hit(1)){show(0);return}
+  if(hit(0)){ui.querySelector('.go')?.click();return}
+  const dir=hit(15)?1:hit(14)?-1:0
+  if(page===0&&dir){const order=[1,0,2];select(order[(order.indexOf(index)+dir+3)%3])}
+  if(page===3&&(dir||hit(12)||hit(13)))choose((bot+dir+(hit(12)?-4:hit(13)?4:0)+fleet.length)%fleet.length)
+  return
+ }
+ if(hit(9)){pause.showModal();return}
+ if(hit(3)||(race?.done&&hit(0))){show(2);return}
+ const x=pad.axes[0]||0
+ const steer=keys[14]?-1:keys[15]?1:Math.sign(x)*clamp((Math.abs(x)-.13)/.87,0,1)
+ const gas=keys[0]?1:pad.buttons[7]?.value||0,brake=keys[1]?1:pad.buttons[6]?.value||0
+ padBits=(Math.round(gas*15)<<4)|(Math.round(brake*15)<<8)|(Math.round(Math.abs(steer)*31)<<12)
+ if(steer<0&&padBits>=4096)padBits|=1<<17
+}
+document.addEventListener('visibilitychange',()=>{if(document.hidden){clearDrive();if(page===2&&!playback&&!pause.open&&!race?.done)pause.showModal()}})
+function dressTrack(T,world,road,slope,elev,length,index){
+ const width=courses[index].width+.4,assets=[]
+ function sign(label,bg,fg){
+  const c=document.createElement('canvas');c.width=512;c.height=128
+  const g=c.getContext('2d');g.fillStyle=bg;g.fillRect(0,0,512,128);g.fillStyle=fg
+  g.textAlign='center';g.font='bold 82px Arial';g.fillText(label,256,94,485)
+  const tex=new T.CanvasTexture(c);tex.colorSpace=T.SRGBColorSpace;assets.push(tex)
+  return new T.MeshBasicMaterial({map:tex,side:T.DoubleSide})
+ }
+ const arrows=[sign('❮ ❮ ❮','#ffd42c','#151515'),sign('❯ ❯ ❯','#ffd42c','#151515')]
+ const post=new T.MeshStandardMaterial({color:0x454447})
+ function box(x,y,z,w,h,d,m,angle=0){
+  const obj=new T.Mesh(new T.BoxGeometry(w,h,d),m)
+  obj.position.set(x,y,z);obj.rotation.y=angle;world.add(obj)
+ }
+ for(let s=44;s<length-20;s+=8){
+  const diff=slope(s+8)-slope(s-8)
+  if(Math.abs(diff)<.11||Math.abs(slope(s))>.23)continue
+  const dir=Math.sign(diff),x=road(s)-dir*(width+1.1)
+  box(x,elev(s)+1.48,-s,2.35,.75,.07,arrows[dir>0?1:0],.44*dir)
+  box(x,elev(s)+.53,-s,.11,1.32,.11,post)
+  s+=44
+ }
+ for(let s=0;s<=length;s+=500){
+  if(s+250>length&&s!==length)break
+  const start=!s,finish=s===length
+  const banner=sign(start?'REBUILT':finish?'FINISH':(s/1000).toFixed(1)+' KM','#14171a','#ffcf22')
+  const x=road(s),y=elev(s)
+  if(start||finish){
+   const d=start?18:s
+   for(const k of [-1,1])box(road(d)+k*(width+.4),elev(d)+2.7,-d,.35,5.7,.35,post)
+   box(road(d),elev(d)+5.35,-d,width*2+1,1.25,.35,post)
+   box(road(d),elev(d)+5.35,-d+.2,6.6,1.25,.08,banner)
+  }else{
+   box(x+width+.65,y+1.7,-s,2.5,.72,.1,banner)
+   box(x+width+.65,y+.7,-s,.1,1.4,.1,post)
+  }
+ }
+ if(length%500){
+  const x=road(length),y=elev(length)
+  for(const k of [-1,1])box(x+k*(width+.4),y+2.7,-length,.35,5.7,.35,post)
+  box(x,y+5.35,-length,width*2+1,1.25,.35,sign('FINISH','#151515','#ffcf22'))
+ }
+ return ()=>assets.forEach(tex=>tex.dispose())
+}
+function asphalt(T,wet){
+ const c=document.createElement('canvas');c.width=c.height=512
+ const ctx=c.getContext('2d'),data=ctx.createImageData(512,512)
+ for(let i=0;i<data.data.length;i+=4){
+  const x=i/4%512,y=Math.floor(i/2048)
+  const grain=Math.random()*42-21
+  const band=Math.cos(x*.0491+Math.sin(y*.01227)*.4)
+  const tone=(wet?60:81)+grain+band*6+(wet?13*Math.sin(y*.0368+x*.0245):0)
+  data.data.set([tone,tone+(wet?10:0),tone+(wet?17:-2),255],i)
+ }
+ ctx.putImageData(data,0,0)
+ const map=new T.CanvasTexture(c);map.wrapS=map.wrapT=T.RepeatWrapping;map.anisotropy=4;map.colorSpace=T.SRGBColorSpace
+ return map
+}
 let race,disposeTrack
 const held=new Set(),clamp=(x,a,b)=>Math.max(a,Math.min(b,x))
 function resetRace(){
- held.clear();disposeTrack?.();disposeTrack=null;race=null
+ clearDrive();disposeTrack?.();disposeTrack=null;race=null
 }
 function control(e){
  const key=({ArrowUp:'KeyW',ArrowDown:'KeyS',ArrowLeft:'KeyA',ArrowRight:'KeyD'})[e.code]||e.code
@@ -393,7 +546,7 @@ function control(e){
  else if(e.type==='keydown')held.add(key);else held.delete(key)
 }
 addEventListener('keydown',control);addEventListener('keyup',control)
-onblur=()=>{held.clear();if(!playback&&race?.s&&!pause.open&&!race.done)pause.showModal()}
+onblur=()=>{clearDrive();if(!playback&&race?.s&&!pause.open&&!race.done)pause.showModal()}
 function startRace(T,scene,camera,renderer,group){
  const r=race={v:0,s:0,x:0,side:0,yaw:0,score:0,chain:0,done:false}
  const length=Number(maps[index][2])*1000
@@ -407,30 +560,38 @@ function startRace(T,scene,camera,renderer,group){
  const sky=document.querySelector('#viewer')
  const dust=dustTrail(T,world)
  let terrain
+ const releaseSigns=dressTrack(T,world,road,slope,elev,length,index)
  const height=-new T.Box3().setFromObject(group,true).min.y
  disposeTrack=()=>{
-  shade.dispose();terrain?.dispose();dust.map.dispose();scene.remove(world);scene.fog=null;world.traverse(o=>{o.geometry?.dispose();o.material?.dispose();if(o.isInstancedMesh)o.dispose()})
+  releaseSigns();shade.dispose();terrain?.dispose();dust.map.dispose();scene.remove(world);scene.fog=null;world.traverse(o=>{o.geometry?.dispose();o.material?.dispose();if(o.isInstancedMesh)o.dispose()})
   group.position.set(0,0,0);group.rotation.set(0,0,0);camera.fov=34;camera.aspect=1;camera.updateProjectionMatrix();renderer.setSize(800,800,false)
  }
  const mat=color=>new T.MeshBasicMaterial({color,side:T.DoubleSide})
  function ribbon(left,right,y,color,step=2,size=step){
-  const v=[],idx=[]
+  const v=[],idx=[],uv=[]
   for(let s=-30;s<length+60;s+=step){
    let n=v.length/3
-   for(let d of [s,s+size])for(let x of [left,right])v.push(road(d)+x,y,-d)
+   for(let d of [s,s+size])for(let x of [left,right]){v.push(road(d)+x,y+elev(d),-d);uv.push(x/12,d/12)}
    idx.push(n,n+1,n+2,n+1,n+3,n+2)
   }
   let geo=new T.BufferGeometry();geo.setAttribute('position',new T.Float32BufferAttribute(v,3));geo.setIndex(idx)
-  world.add(new T.Mesh(geo,mat(color)))
+  geo.setAttribute('uv',new T.Float32BufferAttribute(uv,2))
+  world.add(new T.Mesh(geo,color?.isMaterial?color:mat(color)))
  }
  if(alpine){
   scene.fog=new T.FogExp2(0xc1c6cb,.0056)
   sky.style.background='url(valley.png) 50% 78% / auto 138%'
   terrain=buildPass(T,world,road,length,elev)
  }else{
+ sky.style.background=index===1
+  ? 'linear-gradient(#ad646022,#ffba7855 42%,#ffcc96 49%),url(maps.png) center 50% / auto 306vh'
+  : 'linear-gradient(#11293744,#a4bcbacc 44%,#9db8bb 50%),url(maps.png) center 99.5% / auto 306vh'
  const w=courses[index].width+.4
  ribbon(-150,150,-.04,[0xc4cdd3,0xc57946,0x475f46][index])
- ribbon(-w,w,0,0x373b42);ribbon(-.055,.055,.014,0xffcd57,8,4)
+ terrain=asphalt(T,index===2)
+ ribbon(-w,w,0,new T.MeshBasicMaterial({map:terrain,side:T.DoubleSide}))
+ if(index===1){for(const x of [-.14,.14])ribbon(x-.05,x+.05,.016,0xffca48)}
+ else ribbon(-.06,.06,.016,0xf4e7b8,8,4)
  for(let k of [-1,1]){
   ribbon(k*(w-.78),k*(w-.62),.012,0xffffff)
   ribbon(k*(w-.5),k*w,.014,0xece8dc)
@@ -438,22 +599,42 @@ function startRace(T,scene,camera,renderer,group){
   ribbon(k*(w+.22),k*(w+.42),.54,0xb0bcc5)
  }
  function instances(geometry,color,count,place){
-  const mesh=new T.InstancedMesh(geometry,new T.MeshStandardMaterial({color,flatShading:true}),count)
-  const obj=new T.Object3D()
-  for(let i=0;i<count;i++){place(obj,i,i%2?1:-1);obj.updateMatrix();mesh.setMatrixAt(i,obj.matrix)}
-  world.add(mesh)
+  const material=new T.MeshStandardMaterial({color,flatShading:true}),obj=new T.Object3D()
+  for(let start=0;start<count;start+=48){
+   const mesh=new T.InstancedMesh(geometry,material,Math.min(48,count-start))
+   for(let j=0;j<mesh.count;j++){
+    const i=start+j
+    place(obj,i,i%2?1:-1);obj.updateMatrix();mesh.setMatrixAt(j,obj.matrix)
+   }
+   world.add(mesh)
+  }
  }
  instances(new T.BoxGeometry(.18,.64,.18),0x50555b,Math.ceil(length/2)+12,(o,i,k)=>{
   let s=Math.floor(i/2)*4;o.position.set(road(s)+(w+.32)*k,.31,-s)
  })
- for(let layer=0;layer<3;layer++){
-  instances(index===1?new T.CylinderGeometry(.7,1,1,6):new T.ConeGeometry(1,1,7),
-   [[0x27494b,0x3a6262,0x8496a5],[0xaf4926,0xd97843,0xb9623a],[0x123d36,0x215045,0x35645a]][index][layer],
-   Math.ceil(length/3)+30,(o,i,k)=>{
-    let s=Math.floor(i/2)*6+layer*2,h=3+3*(1+Math.sin(i*432.4))+layer*2
-    let w=layer===2?8:index===1?2:1.5
-    o.position.set(road(s)+k*(w+6.5+layer*10+3*Math.sin(i*87)),h*.48,-s);o.scale.set(w,h,w)
+ if(index===1){
+  // Stacked sandstone ledges with irregular gaps and scalloped profiles.
+  for(let layer=0;layer<5;layer++){
+   instances(new T.CylinderGeometry(.95,1,1,8),[0x994829,0xbb6038,0xda8251,0xa3512c,0xe69e63][layer],Math.ceil(length/6)+8,(o,i,k)=>{
+    const s=Math.floor(i/2)*12,height=3+1.7*Math.sin(i*23)+1.1*Math.cos(s*.036)
+    const radius=9+3*Math.sin(i*544)
+    o.position.set(road(s)+k*(w+radius+4+10*(1+Math.sin(s*.034+k))),height*(layer+.48),-s)
+    o.scale.set(radius-layer*.8,height*1.16,10-layer*.65);o.rotation.y=i*1.7
    })
+  }
+ }else{
+  // Pine silhouettes in staggered rows, with trunks and overlapping boughs.
+  const count=Math.ceil(length/1.6)+50
+  for(let layer=-1;layer<3;layer++){
+   instances(layer<0?new T.CylinderGeometry(.13,.22,1,5):new T.ConeGeometry(1,1,8),
+    [0x433429,0x102e28,0x174136,0x24604b][layer+1],count,(o,i,k)=>{
+    const s=Math.floor(i/2)*3.2+Math.sin(i*54)*2,h=7+4*Math.sin(i*76)+4*Math.cos(s*.056)**2
+    o.position.set(road(s)+k*(w+4+13*(1+Math.sin(i*13.73))),h*(layer<0?.24:.39+layer*.19),-s)
+    const radius=h*(.22-.045*layer)
+    if(layer<0)o.scale.set(1,h*.48,1);else o.scale.set(radius,h*.57,radius)
+    o.rotation.y=i
+   })
+  }
  }
  }
  const pad=document.createElement('canvas')
@@ -465,23 +646,22 @@ function startRace(T,scene,camera,renderer,group){
    color:0x17121a,map:shade,transparent:true,opacity:.65,depthWrite:false
  }))
  world.add(shadow)
- for(const b of document.querySelectorAll('[data-key]')){
-  b.onpointerdown=e=>{b.setPointerCapture(e.pointerId);held.add(b.dataset.key)}
-  b.onlostpointercapture=b.onpointercancel=b.onpointerup=()=>held.delete(b.dataset.key)
- }
- const down=k=>playback?+!!(playback.mask&({KeyW:1,KeyS:2,KeyA:4,KeyD:8})[k]):+held.has(k)
+ touchControls()
+ const down=k=>axisValue(playback?playback.mask:readDrive(),k)
  beginRun();const step=makeDrive(r,index,road,slope,length,down,clamp)
  let accumulator=0
  r.frame=dt=>{
   if(r.done||playback?.paused)return
-  if(pause.open){held.clear();return}
+  if(pause.open){clearDrive();return}
   accumulator+=dt
   while(accumulator>=1/120&&!r.done){if(!nextInput()){r.done=true;break}const before=r.score;step(1/120);capture(before);accumulator-=1/120}
   t=r.elapsed
   const a=innerWidth/innerHeight
-  if(camera.aspect!==a||renderer.domElement.clientHeight!==renderer.domElement.height||!r.s){
+  const scale=Math.min(1,Math.sqrt(1700000/(innerWidth*innerHeight)))
+  const rw=Math.round(innerWidth*scale),rh=Math.round(innerHeight*scale)
+  if(camera.aspect!==a||renderer.domElement.width!==rw||renderer.domElement.height!==rh){
    camera.aspect=a;camera.updateProjectionMatrix()
-   if(renderer.domElement.width!==innerWidth||renderer.domElement.height!==innerHeight)renderer.setSize(innerWidth,innerHeight,false)
+   renderer.setSize(rw,rh,false)
   }
   const s=r.s,x=road(s)+r.x,dir=slope(s)
   const y=elev(s),grade=elev(s)-elev(s+1)
@@ -507,9 +687,10 @@ function startRace(T,scene,camera,renderer,group){
   clock.textContent=Math.floor(t/60)+':'+(t%60).toFixed(2).padStart(5,'0')
   distanceLeft.textContent=Math.ceil(length-s)+' m left'
   route.setAttribute('d',Array.from({length:32},(_,i)=>(i?'L':'M')+(50+(road(s+i*4)-x)*.92)+' '+(68-i*2.5)).join(' '))
-  hint.textContent=r.done?'Finish · '+points.textContent+' pts':!s?'Hold GO or ↑ to drive':r.chain?'Drifting':Math.abs(r.x)>courses[index].width-.1?'Guardrail':''
+  hint.classList.toggle('crash',t-r.lastHit<.8)
+  hint.textContent=r.done?'Finish · '+points.textContent+' pts':!s?(padConnected?'RT to accelerate':'Hold GO or ↑ to drive'):t-r.lastHit<.8?(r.loss?'Impact −'+r.loss+' pts':'Impact'):r.chain?'Drifting':Math.abs(r.x)>courses[index].width-.1?'Guardrail':''
   if(r.done&&playback){hint.innerHTML='Replay finished<br><button onclick="endReplay()">Leaderboard</button>';ui.querySelector('.controls').hidden=true;return}
-  if(r.done){saveRun();held.clear();hint.innerHTML+='<br><button onclick="show(2)">Race again</button>'}
+  if(r.done){clearDrive();hint.innerHTML+='<br><button onclick="show(2)">Race again</button>'}
  }
  r.frame(0)
 }
@@ -715,12 +896,12 @@ function beginRun(){
 function capture(before){
  const rec=recording
  if(!rec||(!race.v&&!rec.ticks))return
- const mask=+held.has('KeyW')+2*held.has('KeyS')+4*held.has('KeyA')+8*held.has('KeyD')
+ const mask=readDrive()
  const tail=rec.inputs.at(-1)
  if(tail&&tail[0]===mask)tail[1]++
  else rec.inputs.push([mask,1])
  rec.drift=race.chain?rec.drift+race.score-before:0
- rec.best=Math.max(rec.best,Math.floor(rec.drift))
+ rec.best=Math.min(Math.floor(race.score),Math.max(rec.best,Math.floor(rec.drift)))
  rec.meters+=race.v/120
  if(++rec.ticks%600===0)saveRun()
 }
