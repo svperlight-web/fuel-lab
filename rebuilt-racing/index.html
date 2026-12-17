@@ -129,6 +129,41 @@ h1,h2{margin:12px auto 25px}.cards{grid-template-columns:1fr;gap:12px}
 .garage{flex-direction:column-reverse;padding:12px}.grid button{min-width:0}.grid{margin:8px auto}
 .stats{grid-template-columns:repeat(2,1fr);gap:8px}.stats>div{padding:12px}.tabs button{font-size:14px;padding:8px}.panels{display:block}.identity strong{font-size:20px;overflow-wrap:anywhere}.identity b{min-width:48px;width:48px;padding:7px 0;font-size:26px}.identity button{padding:10px}.wrap{width:92vw}
 }
+#rankings{inset:0;width:100%;height:100dvh;max-width:none;max-height:none;margin:0;padding:0 0 116px;border:none;border-radius:0;background:#0b0d10;color:var(--paper);overscroll-behavior:contain}
+body:has(#rankings[open]){overflow:hidden}
+#rankings button{margin:0;width:auto}
+#rankings .brand{white-space:nowrap}
+.who:before{content:'★';color:var(--gold)}
+.league{width:min(95vw,950px);margin:0 auto;text-align:center}
+.league h2{margin:10px auto 30px}
+.teams{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;max-width:680px;margin:auto}
+#rankings .teams button{width:90px;min-height:50px;font-size:17px;padding:8px}
+.teams [aria-pressed=true]{background:var(--paper);color:#111}
+.filters{display:flex;justify-content:space-between;align-items:center;margin:28px 0 16px;gap:12px}
+.filters .tabs{margin:0}.filters button{padding:8px 14px;font-size:16px}
+#teamLabel,#scopeNote,.place small,.league p{color:#aaa;font:15px Manrope;letter-spacing:0}
+#teamLabel b{color:var(--paper)}
+.podium{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;align-items:start}
+.place{text-align:left;min-width:0;padding:20px 20px 24px;min-height:222px;position:relative;overflow:hidden}
+.place:before{position:absolute;content:'';inset:0 0 auto;height:5px;background:var(--metal)}
+.p0{--metal:#ffcf37}.p1{--metal:#bebebe;margin-top:40px}.p2{--metal:#d4874e;margin-top:62px}
+.position{font:46px Anton;color:var(--metal);margin-bottom:18px}.position sup{font-size:14px;vertical-align:top;position:relative;top:6px;margin-left:3px}
+.handle{font-size:18px;overflow-wrap:anywhere}
+.value{font:34px Anton;margin:12px 0}
+.actions{display:flex;gap:6px}.actions button{font:15px Anton;text-transform:uppercase;padding:8px 12px}
+.rest{margin-top:20px;background:#171717;border-radius:12px;text-align:left;padding:6px}.rest:empty{display:none}
+#scopeNote{font-size:13px;margin:18px 0}
+@media(max-width:700px){
+#rankings .teams button{width:22%;min-height:40px;font-size:14px}
+.filters{flex-direction:column;margin-top:18px}.league h2{margin-bottom:18px}
+.podium{gap:5px}.place{padding:12px 7px;min-height:148px}.p1{margin-top:18px}.p2{margin-top:32px}
+.position{font-size:29px;margin-bottom:10px}.handle,.place small{font-size:12px}.value{font-size:20px;overflow-wrap:anywhere}.actions{flex-wrap:wrap;gap:3px}.actions button{padding:6px;font-size:12px}
+#rankings footer button{min-width:37vw}
+}
+.controls[hidden]{display:none}
+#rankings button{transition:none}
+#rankings .tabs button[aria-pressed=true],#rankings .teams button[aria-pressed=true]{background:#edeae5;color:#0b0d10}
+#rankings .actions button{min-height:36px}
 </style>
 <div id=land></div><main id=screen></main>
 <dialog id=pause><strong>Paused</strong><button class=go onclick="pause.close()">Resume <b>»</b></button><button onclick="board()">Leaderboard</button><button onclick="show(2)">Restart</button><button onclick="show(3)">Change robot</button><button onclick="show(0)">Select map</button><button onclick="show(0)">Main menu</button></dialog>
@@ -159,6 +194,8 @@ function tick(now){
  last=now;requestAnimationFrame(tick)
 }
 onkeydown=e=>{if(pause.open||pop.open)return
+ if(ranksPage.open)return
+ if(playback){if(e.key==='Escape'){e.preventDefault();endReplay()}return}
  if(e.key==='Escape'){if(page===2){e.preventDefault();pause.showModal()}else show(0)}
  if(page===0&&['ArrowLeft','ArrowRight'].includes(e.key))select((index+(e.key==='ArrowLeft'?2:1))%3)
 }
@@ -350,13 +387,13 @@ function resetRace(){
 }
 function control(e){
  const key=({ArrowUp:'KeyW',ArrowDown:'KeyS',ArrowLeft:'KeyA',ArrowRight:'KeyD'})[e.code]||e.code
- if(page!==2||pause.open||!['KeyW','KeyS','KeyA','KeyD','KeyR'].includes(key))return
+ if(playback||page!==2||pause.open||!['KeyW','KeyS','KeyA','KeyD','KeyR'].includes(key))return
  e.preventDefault()
  if(key==='KeyR'&&!e.repeat)show(2)
  else if(e.type==='keydown')held.add(key);else held.delete(key)
 }
 addEventListener('keydown',control);addEventListener('keyup',control)
-onblur=()=>{held.clear();if(race?.s&&!pause.open&&!race.done)pause.showModal()}
+onblur=()=>{held.clear();if(!playback&&race?.s&&!pause.open&&!race.done)pause.showModal()}
 function startRace(T,scene,camera,renderer,group){
  const r=race={v:0,s:0,x:0,side:0,yaw:0,score:0,chain:0,done:false}
  const length=Number(maps[index][2])*1000
@@ -432,14 +469,14 @@ function startRace(T,scene,camera,renderer,group){
   b.onpointerdown=e=>{b.setPointerCapture(e.pointerId);held.add(b.dataset.key)}
   b.onlostpointercapture=b.onpointercancel=b.onpointerup=()=>held.delete(b.dataset.key)
  }
- const down=k=>+held.has(k)
+ const down=k=>playback?+!!(playback.mask&({KeyW:1,KeyS:2,KeyA:4,KeyD:8})[k]):+held.has(k)
  beginRun();const step=makeDrive(r,index,road,slope,length,down,clamp)
  let accumulator=0
  r.frame=dt=>{
-  if(r.done)return
+  if(r.done||playback?.paused)return
   if(pause.open){held.clear();return}
   accumulator+=dt
-  while(accumulator>=1/120&&!r.done){const before=r.score;step(1/120);capture(before);accumulator-=1/120}
+  while(accumulator>=1/120&&!r.done){if(!nextInput()){r.done=true;break}const before=r.score;step(1/120);capture(before);accumulator-=1/120}
   t=r.elapsed
   const a=innerWidth/innerHeight
   if(camera.aspect!==a||renderer.domElement.clientHeight!==renderer.domElement.height||!r.s){
@@ -471,6 +508,7 @@ function startRace(T,scene,camera,renderer,group){
   distanceLeft.textContent=Math.ceil(length-s)+' m left'
   route.setAttribute('d',Array.from({length:32},(_,i)=>(i?'L':'M')+(50+(road(s+i*4)-x)*.92)+' '+(68-i*2.5)).join(' '))
   hint.textContent=r.done?'Finish · '+points.textContent+' pts':!s?'Hold GO or ↑ to drive':r.chain?'Drifting':Math.abs(r.x)>courses[index].width-.1?'Guardrail':''
+  if(r.done&&playback){hint.innerHTML='Replay finished<br><button onclick="endReplay()">Leaderboard</button>';ui.querySelector('.controls').hidden=true;return}
   if(r.done){saveRun();held.clear();hint.innerHTML+='<br><button onclick="show(2)">Race again</button>'}
  }
  r.frame(0)
@@ -552,10 +590,14 @@ async function api(action,data={}){
   const board=new Map()
   for(const r of rows.filter(r=>r.robot===data.robot)){
    const row=board.get(r.name)||[r.name,0,0]
+   if((data.metric==='distance'?r.meters>(row[4]||0):r.best>row[1])){
+    row[3]=r.inputs?.length?{track:r.track,inputs:r.inputs}:null
+    row[4]=r.meters
+   }
    row[1]=Math.max(row[1],r.best);row[2]+=r.meters;board.set(r.name,row)
   }
   const k=data.metric==='distance'?2:1
-  return {rows:Array.from(board.values()).filter(r=>r[k]>0).sort((a,b)=>b[k]-a[k]).map(([n,p,m])=>[n,p,+m.toFixed(1)])}
+  return {rows:Array.from(board.values()).filter(r=>r[k]>0).sort((a,b)=>b[k]-a[k]).map(([n,p,m,replay])=>[n,p,+m.toFixed(1),replay])}
  }
 }
 async function refresh(){driver={name:localName()};accountLabel()}
@@ -570,36 +612,113 @@ function profile(){
  pop.querySelector('input').value=localName()
  pop.querySelector('form').onsubmit=e=>{e.preventDefault();localStorage.rrName=e.target.nickname.value;refresh();pop.close();stats()}
 }
+let boardBot=0,metric='drift',snapshot=[],requestNumber=0,playback=null
+const ranksPage=document.createElement('dialog')
+ranksPage.id='rankings'
+document.body.append(ranksPage)
 function board(){
  saveRun()
- openPanel('Local leaderboard',`<label>Robot<select id=machine>${fleet.map((x,i)=>'<option '+(i===bot?'selected':'')+' value="'+x.id+'">'+x.id+' · '+x.name+'</option>').join('')}</select></label>
- <div class=row><button id=driftTab>Highest drift</button><button id=milesTab>Distance</button></div>
- <p id=explain></p><div id=standings></div>`)
- let mode='drift',version=0
- const robot=pop.querySelector('select'),list=pop.querySelector('#standings')
- async function load(metric){
-  const id=++version
-  mode=metric
-  driftTab.classList.toggle('gold',mode==='drift');milesTab.classList.toggle('gold',mode==='distance')
-  explain.textContent=mode==='drift'?'Best continuous drift · All maps':'Total distance across all runs · All maps'
-  list.textContent='Loading…'
-  try{
-   await pending
-   const {rows}=await api('board',{robot:robot.value,metric})
-   if(version!==id||!list.isConnected)return
-   list.innerHTML=rows.map(([name,points,meters],i)=>`<div class="rank ${name===driver.name?'mine':''}"><em>${i+1}</em><span>${name}</span><b>${mode==='drift'?points.toLocaleString()+' pts':meters>=1000?(meters/1000).toFixed(2)+' km':meters+' m'}</b></div>`).join('')||'<p>No records yet. Set the first one!</p>'
-   if(failed)warn(Error('Last save failed. Reopen to retry.'))
-  }catch(e){list.textContent='';warn(e)}
+ if(!ranksPage.open){
+  boardBot=bot
+  ranksPage.innerHTML=`<header class=nav><button class=brand onclick="leaveRanks(0)" aria-label="Home">${icon}<span>Rebuilt Racing</span></button>
+  <button class=who onclick="leaveRanks(4)"></button></header>
+  <section class=league><h2>Leaderboard</h2>
+  <div class=teams>${fleet.map((r,i)=>`<button title="${r.name}" onclick="boardBot=${i};loadRanks()">${r.id}</button>`).join('')}</div>
+  <div class=filters><div class=tabs><button id=driftTab onclick="metric='drift';loadRanks()">Highest drift</button><button id=milesTab onclick="metric='distance';loadRanks()">Distance</button></div>
+  <span id=teamLabel></span></div><div id=results></div><p id=scopeNote></p></section>
+  <footer><button onclick="ranksPage.close()">Back</button><button onclick="loadRanks()">⟳ &nbsp; Refresh</button></footer>`
+  ranksPage.querySelector('.who').textContent=driver.name||'Account'
+  ranksPage.showModal()
+  ranksPage.scrollTop=0
  }
- robot.onchange=()=>load(mode);driftTab.onclick=()=>load('drift');milesTab.onclick=()=>load('distance');load(mode)
+ loadRanks()
+}
+function leaveRanks(p){ranksPage.close();show(p)}
+function formatDistance(v){return v>=1000?(v/1000).toFixed(2)+' km':v+' m'}
+async function loadRanks(){
+ const call=++requestNumber,team=fleet[boardBot],drift=metric==='drift'
+ ranksPage.querySelectorAll('.teams button').forEach((el,i)=>el.setAttribute('aria-pressed',i===boardBot))
+ driftTab.setAttribute('aria-pressed',drift);milesTab.setAttribute('aria-pressed',!drift)
+ teamLabel.innerHTML='<b>'+team.id+'</b> '+team.name
+ scopeNote.textContent=(typeof localRuns==='function'?'On this device':'All drivers')+' · All maps · '+(drift?'Best continuous drift':'Total distance driven. Replays show the longest run.')
+ results.textContent='Loading…'
+ try{
+  await pending
+  const {rows}=await api('board',{metric,robot:team.id})
+  if(call!==requestNumber)return
+  snapshot=rows
+  results.innerHTML='<div class=podium></div><div class=rest></div>'
+  const podium=results.querySelector('.podium')
+  for(const i of [1,0,2]){
+   const item=rows[i],el=document.createElement('article')
+   el.className='place p'+i
+   el.innerHTML=`<div class=position>${i+1}<sup>${['st','nd','rd'][i]}</sup></div><div class=handle></div><div class=value></div>`
+   el.querySelector('.handle').textContent=item?.[0]||'Open spot'
+   el.querySelector('.value').textContent=!item?'—':drift?'+'+item[1].toLocaleString():formatDistance(item[2])
+   if(item?.[3])el.insertAdjacentHTML('beforeend',`<div class=actions><button onclick="watchRun(${i})">▶ &nbsp; Watch</button><button title="Download replay" aria-label="Download replay" onclick="downloadRun(${i})">⤓</button></div>`)
+   else if(item)el.insertAdjacentHTML('beforeend','<small>Replay unavailable</small>')
+   podium.append(el)
+  }
+  for(const [j,row] of rows.slice(3).entries()){
+   const el=document.createElement('div')
+   el.className='rank'+(row[0]===driver.name?' mine':'')
+   el.innerHTML=`<em>${j+4}</em><span></span><b>${drift?row[1].toLocaleString()+' pts':formatDistance(row[2])}</b>`
+   el.querySelector('span').textContent=row[0]
+   results.querySelector('.rest').append(el)
+  }
+  if(!rows.length)results.insertAdjacentHTML('beforeend',`<p>No ${drift?'drifts':'runs'} recorded for Team ${team.id} yet.</p>`)
+  if(failed)scopeNote.textContent='The latest run could not be saved.'
+ }catch(e){results.textContent='Rankings unavailable. Use Refresh to retry.'}
+}
+async function replayData(i){
+ const row=snapshot[i],robot=fleet[boardBot].id
+ try{
+  const {track,inputs}=typeof row[3]==='string'?await api('replay',{run:row[3],name:row[0]}):row[3]
+  return {game:'Rebuilt Racing',version:1,robot,track,inputs,driver:row[0]}
+ }catch{scopeNote.textContent='Could not load replay. Please refresh.'}
+}
+async function downloadRun(i){
+ const data=await replayData(i);if(!data)return
+ const a=document.createElement('a')
+ a.href=URL.createObjectURL(new Blob([JSON.stringify(data)],{type:'application/json'}))
+ a.download='Rebuilt-Racing-'+data.robot+'-'+data.driver+'.json'
+ ranksPage.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),5000)
+}
+async function watchRun(i){
+ const data=await replayData(i)
+ if(!data||!ranksPage.open)return
+ playback={...data,at:0,left:0,mask:0,oldBot:bot,oldIndex:index}
+ bot=fleet.findIndex(r=>r.id===data.robot);index=data.track
+ leaveRanks(2)
+ ui.querySelector('.controls').innerHTML='<button onclick="endReplay()">Back</button><button onclick="playback.paused=!playback.paused;this.textContent=playback.paused?\'Play\':\'Pause\'">Pause</button>'
+ ui.querySelector('header button').remove()
+ ui.querySelector('header small').textContent='Replay · '+data.driver
+}
+function endReplay(){
+ const chosen=bot
+ bot=playback.oldBot;index=playback.oldIndex;playback=null
+ show(0);board();boardBot=chosen;loadRanks()
+}
+function nextInput(){
+ if(!playback)return true
+ if(!playback.left){
+  const pair=playback.inputs[playback.at++]
+  if(!pair)return false
+  ;[playback.mask,playback.left]=pair
+ }
+ playback.left--;return true
 }
 function beginRun(){
- if(driver.name)recording={run:Array.from(crypto.getRandomValues(new Uint8Array(16)),v=>v.toString(16).padStart(2,'0')).join(''),robot:fleet[bot].id,track:index,inputs:[],best:0,drift:0,meters:0,ticks:0,sent:0}
+ if(!playback&&driver.name)recording={run:Array.from(crypto.getRandomValues(new Uint8Array(16)),v=>v.toString(16).padStart(2,'0')).join(''),robot:fleet[bot].id,track:index,inputs:[],best:0,drift:0,meters:0,ticks:0,sent:0}
 }
 
 function capture(before){
  const rec=recording
- if(!rec||!race.v)return
+ if(!rec||(!race.v&&!rec.ticks))return
+ const mask=+held.has('KeyW')+2*held.has('KeyS')+4*held.has('KeyA')+8*held.has('KeyD')
+ const tail=rec.inputs.at(-1)
+ if(tail&&tail[0]===mask)tail[1]++
+ else rec.inputs.push([mask,1])
  rec.drift=race.chain?rec.drift+race.score-before:0
  rec.best=Math.max(rec.best,Math.floor(rec.drift))
  rec.meters+=race.v/120
@@ -609,7 +728,11 @@ function saveRun(){
  if(!recording?.ticks)return
  try{
  const all=localRuns(),{run,track,robot,ticks,best,meters}=recording
- all[run]={name:localName(),track,robot,ticks,best,meters}
+ all[run]={name:localName(),track,robot,ticks,best,meters,inputs:recording.inputs}
+ const group=Object.values(all).filter(r=>r.robot===robot&&r.name===localName())
+ const top=k=>group.reduce((a,b)=>a[k]>=b[k]?a:b)
+ const winners=[top('best'),top('meters')]
+ for(const r of group)if(!winners.includes(r))delete r.inputs
  localStorage.rrRuns=JSON.stringify(all)
  }catch{failed=true}
 }
@@ -657,5 +780,5 @@ async function stats(){
  catch{if(page===4)account.insertAdjacentHTML('beforeend','<p>Could not load driver statistics.</p>')}
 }
 
-show(0);tick(0)
+show(0);tick(0);if(location.hash==='#leaderboard')board()
 </script></html>
